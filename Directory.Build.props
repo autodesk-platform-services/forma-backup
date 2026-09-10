@@ -1,0 +1,8 @@
+<Project>
+    <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+        <DebugSymbols>false</DebugSymbols>
+        <DebugType>none</DebugType>
+        <EnableSourceLink>false</EnableSourceLink>
+        <EmbedUntrackedSources>false</EmbedUntrackedSources>
+    </PropertyGroup>
+</Project>
