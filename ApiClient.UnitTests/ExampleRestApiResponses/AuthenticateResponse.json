@@ -1,0 +1,5 @@
+{
+  "access_token": "unit-test-access-token-not-a-real-credential",
+  "token_type": "Bearer",
+  "expires_in": 3599
+}
