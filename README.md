@@ -10,6 +10,11 @@ Platform Services (APS). By default, it backs up every project available to the 
 application. It supports incremental synchronization, versioned backups, project filters, dry runs, retries, parallel
 downloads, and email summaries.
 
+The repository also includes a [live Autodesk-sign-in web application](web/README.md) and a
+[Node.js Docker worker](worker/README.md). Deploy the front end on Vercel for browser backups and schedule controls;
+run the worker on your own server, VM, or NAS for unattended backups to mounted storage. These components do not
+require .NET. Their manifests and destinations are separate from the console application's backups.
+
 ![Forma Backup project thumbnail](thumbnail.png)
 
 > **Backup scope:** Forma Backup downloads the current project file version and folder hierarchy exposed by the APS
@@ -17,6 +22,13 @@ downloads, and email summaries.
 > historical file versions. Treat the backup directory, logs, and manifests as sensitive project data.
 
 ## Usage
+
+### Web application and unattended Docker worker
+
+See [web setup and Vercel deployment](web/README.md) for public SPA/PKCE sign-in, live hub/project discovery, local-folder
+backups, and small ZIP snapshots. See [worker setup](worker/README.md) for server-side APS credentials, operator access
+controls, persistent daily/weekly schedules, and local/NAS storage. The browser can close while a worker job runs;
+browser-only backups require the tab to remain open. The console instructions below remain available unchanged.
 
 ### Backup modes
 

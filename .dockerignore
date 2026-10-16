@@ -1,0 +1,15 @@
+.git
+**/node_modules
+**/dist
+**/.vercel
+**/.env
+**/.env.*
+**/secrets
+**/*.pem
+**/*.key
+**/*.pfx
+**/*.p12
+**/bin
+**/obj
+**/Logs
+.DS_Store
