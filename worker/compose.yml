@@ -1,0 +1,29 @@
+services:
+  forma-backup-worker:
+    build:
+      context: ..
+      dockerfile: worker/Dockerfile
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    env_file: .env
+    environment:
+      WORKER_DATA_DIR: /data
+      BACKUP_ROOT: /backups
+      PORT: 8080
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - worker-data:/data
+      - "${BACKUP_HOST_PATH:?Set BACKUP_HOST_PATH in worker/.env}:/backups"
+      - "${WORKER_SECRETS_HOST_PATH:-./secrets}:/run/secrets:ro"
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+
+volumes:
+  worker-data:
