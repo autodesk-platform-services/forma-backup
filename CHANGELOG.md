@@ -1,5 +1,17 @@
 # Changelog
 
+## Forma Backup 1.2.2-forma.1 (2026-10-27)
+
+- Addressed review feedback in issue #2: .NET 10 LTS targets/SDK selection and updated hosting dependencies.
+- Added private `.env.local` loading, APS-standard configuration aliases, and tested explicit override precedence.
+- Hardened APS storage-address parsing, object-key escaping, token refresh synchronization, and Windows path checks.
+- Added optional SHA-256 local-content verification before incremental reuse, with safe re-download of legacy/mismatched files.
+- Added `--enumerate-only` for access checks without backup-destination mutations; retained the documented placeholder `--dryrun` behavior.
+- Replaced the SMTP client with MailKit, required TLS by default, and made plaintext relay use explicit and unauthenticated.
+- Removed reflection from project conversion, hardened pipeline completion/resource cleanup and empty summaries, and standardized JSON serialization.
+- Added regression coverage including the Windows manifest-save exception case and Windows/Linux GitHub Actions CI.
+- Expanded provisioning, end-user quick start, SMTP reference, security limitations, and troubleshooting documentation.
+
 ## Forma Backup 1.2.1-forma.1 (2026-09-08)
 
 ### Rebrand and security

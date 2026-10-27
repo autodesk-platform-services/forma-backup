@@ -1,4 +1,5 @@
-﻿using FormaBackup.ApiClient.Entities;
+﻿using FormaBackup.ApiClient;
+using FormaBackup.ApiClient.Entities;
 
 namespace FormaBackup.Backup.Entities;
 
@@ -6,6 +7,17 @@ public class ProjectBackup : Project
 {
     public ProjectBackup(ApiClient.ApiClient apiClient) : base(apiClient)
     {
+    }
+
+    public ProjectBackup(ApiClient.ApiClient apiClient, Project project) : base(apiClient)
+    {
+        ArgumentNullException.ThrowIfNull(project);
+        ProjectId = project.ProjectId;
+        AccountId = project.AccountId;
+        Name = project.Name;
+        RootFolderId = project.RootFolderId;
+        RootFolder = project.RootFolder;
+        BackupDirectoryName = PathSafety.SanitizeSegment(project.Name);
     }
 
     public DateTime? BackupStartedAt { get; set; }

@@ -1,4 +1,5 @@
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FormaBackup.ApiClient.Entities;
 
@@ -19,21 +20,21 @@ public class BackupManifest
         BackupDirectory = string.Empty;
     }
 
-    [JsonProperty("backupDate")] public DateTime BackupDate { get; set; }
+    [JsonPropertyName("backupDate")] public DateTime BackupDate { get; set; }
 
-    [JsonProperty("backupDirectory")] public string BackupDirectory { get; set; }
+    [JsonPropertyName("backupDirectory")] public string BackupDirectory { get; set; }
 
-    [JsonProperty("tool")] public string Tool { get; set; } = string.Empty;
+    [JsonPropertyName("tool")] public string Tool { get; set; } = string.Empty;
 
-    [JsonProperty("schemaVersion")] public int SchemaVersion { get; set; }
+    [JsonPropertyName("schemaVersion")] public int SchemaVersion { get; set; }
 
-    [JsonProperty("accountId")] public string AccountId { get; set; } = string.Empty;
+    [JsonPropertyName("accountId")] public string AccountId { get; set; } = string.Empty;
 
-    [JsonProperty("hubId")] public string HubId { get; set; } = string.Empty;
+    [JsonPropertyName("hubId")] public string HubId { get; set; } = string.Empty;
 
-    [JsonProperty("files")] public Dictionary<string, FileManifestEntry> Files { get; set; }
+    [JsonPropertyName("files")] public Dictionary<string, FileManifestEntry> Files { get; set; }
 
-    [JsonProperty("folders")] public Dictionary<string, FolderManifestEntry> Folders { get; set; }
+    [JsonPropertyName("folders")] public Dictionary<string, FolderManifestEntry> Folders { get; set; }
 
     public void AddFile(string relativePath, FileManifestEntry entry)
     {
@@ -78,8 +79,10 @@ public class BackupManifest
     public void SaveToFile(string filePath)
     {
         ValidateHeader();
-        var json = JsonConvert.SerializeObject(this, Formatting.Indented);
+        var json = JsonSerializer.Serialize(this, new JsonSerializerOptions { WriteIndented = true });
         var temporaryPath = $"{filePath}.tmp-{Guid.NewGuid():N}";
+        PathSafety.ValidateWindowsPathLength(Path.GetFullPath(filePath));
+        PathSafety.ValidateWindowsPathLength(Path.GetFullPath(temporaryPath));
         try
         {
             System.IO.File.WriteAllText(temporaryPath, json);
@@ -98,14 +101,14 @@ public class BackupManifest
             return null;
 
         var json = System.IO.File.ReadAllText(filePath);
-        var manifest = JsonConvert.DeserializeObject<BackupManifest>(json);
+        var manifest = JsonSerializer.Deserialize<BackupManifest>(json);
 
         // Ensure the dictionary is case-insensitive after deserialization
         if (manifest != null)
         {
             if (manifest.Files?.Any(entry => entry.Value is null) == true ||
                 manifest.Folders?.Any(entry => entry.Value is null) == true)
-                throw new JsonSerializationException("The backup manifest contains a null entry.");
+                throw new JsonException("The backup manifest contains a null entry.");
 
             manifest.ValidateHeader();
             var comparer = pathComparer ?? StringComparer.Ordinal;
@@ -149,12 +152,12 @@ public class BackupManifest
             }
             catch (ArgumentException ex)
             {
-                throw new JsonSerializationException(
+                throw new JsonException(
                     $"The backup manifest contains an invalid {entryType} path.", ex);
             }
 
             if (!result.TryAdd(normalizedPath, entry.Value))
-                throw new JsonSerializationException(
+                throw new JsonException(
                     $"The backup manifest contains colliding canonical {entryType} paths.");
         }
 
@@ -181,24 +184,26 @@ public class BackupManifest
 
 public class FolderManifestEntry
 {
-    [JsonProperty("folderId")] public string? FolderId { get; set; }
+    [JsonPropertyName("folderId")] public string? FolderId { get; set; }
 
-    [JsonProperty("projectId")] public string ProjectId { get; set; } = string.Empty;
+    [JsonPropertyName("projectId")] public string ProjectId { get; set; } = string.Empty;
 }
 
 public class FileManifestEntry
 {
-    [JsonProperty("fileId")] public string FileId { get; set; }
+    [JsonPropertyName("sha256"), JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] public string? ContentSha256 { get; set; }
 
-    [JsonProperty("versionNumber")] public int VersionNumber { get; set; }
+    [JsonPropertyName("fileId")] public string FileId { get; set; }
 
-    [JsonProperty("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
+    [JsonPropertyName("versionNumber")] public int VersionNumber { get; set; }
 
-    [JsonProperty("storageSize")] public long StorageSize { get; set; }
+    [JsonPropertyName("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
 
-    [JsonProperty("name")] public string Name { get; set; }
+    [JsonPropertyName("storageSize")] public long StorageSize { get; set; }
 
-    [JsonProperty("projectId")] public string ProjectId { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; }
+
+    [JsonPropertyName("projectId")] public string ProjectId { get; set; }
 
     public bool IsEquivalentTo(FileManifestEntry other)
     {

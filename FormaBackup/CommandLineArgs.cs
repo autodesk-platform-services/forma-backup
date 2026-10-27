@@ -8,11 +8,11 @@ public class CommandLineArgs
     public string BackupDirectory { get; set; } = string.Empty;
 
     [Option(Required = false,
-        HelpText = "APS client ID. Defaults to the FORMA_BACKUP_CLIENT_ID environment variable.")]
+        HelpText = "APS client ID. Reads APS_CLIENT_ID from environment/.env.local; FORMA_BACKUP_CLIENT_ID overrides it.")]
     public string? ClientId { get; set; }
 
     [Option(Required = false,
-        HelpText = "APS client secret. Prefer the FORMA_BACKUP_CLIENT_SECRET environment variable so the secret is not exposed in process arguments.")]
+        HelpText = "APS client secret. Prefer environment/.env.local APS_CLIENT_SECRET; FORMA_BACKUP_CLIENT_SECRET overrides it. Avoid process arguments.")]
     public string? ClientSecret { get; set; }
 
     [Option(Required = false,
@@ -21,7 +21,7 @@ public class CommandLineArgs
 
     [Option(Required = false,
         HelpText =
-            "Forma/ACC Data Management Hub ID. Defaults to FORMA_BACKUP_HUB_ID, then b.{AccountId}. A bare GUID is normalized to b.{GUID}.")]
+            "Forma/ACC Data Management Hub ID. Reads FORMA_HUB_ID from environment/.env.local; FORMA_BACKUP_HUB_ID overrides it, then b.{AccountId}.")]
     public string? HubId { get; set; }
 
     [Option(Required = false, Default = 8,
@@ -41,6 +41,10 @@ public class CommandLineArgs
         HelpText =
             "Backup will only create 0 byte placeholder files instead of downloading them, will still create full file structure.")]
     public bool DryRun { get; set; }
+
+    [Option("enumerate-only", Required = false, Default = false,
+        HelpText = "Enumerate accessible project files without creating backup directories, locks, placeholders, manifests, or downloads.")]
+    public bool EnumerateOnly { get; set; }
 
     [Option(Required = false, Default = 1,
         HelpText =
@@ -63,8 +67,8 @@ public class CommandLineArgs
     [Option(Required = false, Default = false, HelpText = "Enable trace logging. Extremely verbose.")]
     public bool TraceLogging { get; set; }
 
-    [Option(Required = false, Default = 25, HelpText = "Backup summary notification email: SMTP port.")]
-    public int SmtpPort { get; set; }
+    [Option(Required = false, Default = 587, HelpText = "Backup summary notification email: SMTP port (default 587 with required STARTTLS).")]
+    public int SmtpPort { get; set; } = 587;
 
     [Option(Required = false, Default = null, HelpText = "Backup summary notification email: SMTP server name.")]
     public string? SmtpHost { get; set; }
@@ -85,10 +89,18 @@ public class CommandLineArgs
         HelpText = "Backup summary notification email: SMTP password. Defaults to FORMA_BACKUP_SMTP_PASSWORD.")]
     public string? SmtpPassword { get; set; }
 
-    [Option(Required = false, Default = false, HelpText = "Backup summary notification email: SMTP over SSL.")]
+    [Option(Required = false, Default = false, HelpText = "Legacy TLS alias: STARTTLS, or implicit TLS when SMTP port is 465. TLS is already required by default.")]
     public bool SmtpEnableSsl { get; set; } = false;
+
+    [Option("smtpsecurity", Required = false, Default = "starttls",
+        HelpText = "SMTP transport: starttls (required TLS, default), ssl (implicit TLS), or none (explicit unauthenticated relay only).")]
+    public string SmtpSecurity { get; set; } = "starttls";
 
     [Option("force-full-download", Required = false, Default = false,
         HelpText = "Force full download of all files, bypassing incremental backup optimization.")]
     public bool ForceFullDownload { get; set; } = false;
+
+    [Option("verify-local-hashes", Required = false, Default = false,
+        HelpText = "Record SHA-256 hashes and verify local content before incremental reuse. Legacy entries without a hash are downloaded again.")]
+    public bool VerifyLocalHashes { get; set; }
 }

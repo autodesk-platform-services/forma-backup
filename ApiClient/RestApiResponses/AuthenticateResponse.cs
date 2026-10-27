@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FormaBackup.ApiClient.RestApiResponses;
 
@@ -7,7 +8,7 @@ namespace FormaBackup.ApiClient.RestApiResponses;
  */
 public class AuthenticateResponse
 {
-    [JsonProperty("access_token")] public string AccessToken { get; set; }
+    [JsonPropertyName("access_token")] public string AccessToken { get; set; }
 
-    [JsonProperty("expires_in")] public int ExpiresIn { get; set; }
+    [JsonPropertyName("expires_in")] public int ExpiresIn { get; set; }
 }

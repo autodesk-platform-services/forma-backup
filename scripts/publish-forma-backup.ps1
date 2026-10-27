@@ -22,7 +22,7 @@ if ($SelfContained -and [string]::IsNullOrWhiteSpace($Runtime)) {
 }
 
 if ($null -eq (Get-Command dotnet -CommandType Application -ErrorAction SilentlyContinue)) {
-    throw '.NET SDK 9 or later is required to publish Forma Backup. The runtime alone is not sufficient.'
+    throw '.NET SDK 10 is required to publish Forma Backup. The runtime alone is not sufficient.'
 }
 
 $applicationRoot = Split-Path -Parent $PSScriptRoot

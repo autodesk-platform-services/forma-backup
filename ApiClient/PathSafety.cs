@@ -134,11 +134,23 @@ public static class PathSafety
             throw new InvalidOperationException("Rooted paths are not allowed inside a backup.");
 
         var candidatePath = Path.GetFullPath(Path.Combine(rootPath, normalizedRelativePath));
+        ValidateWindowsPathLength(candidatePath);
         if (!IsWithinRoot(rootPath, candidatePath))
             throw new InvalidOperationException("The requested path is outside the backup directory.");
 
         EnsureNoLinkTraversal(rootPath, candidatePath);
         return candidatePath;
+    }
+
+    /// <summary>Use a predictable legacy Windows limit instead of depending on host long-path policy.</summary>
+    public static void ValidateWindowsPathLength(string fullPath, bool? enforceWindows = null)
+    {
+        if (!(enforceWindows ?? OperatingSystem.IsWindows())) return;
+        // MAX_PATH includes the terminating NUL; .NET strings count UTF-16 units.
+        if (fullPath.Length >= 260)
+            throw new PathTooLongException(
+                "A backup path reaches the Windows MAX_PATH limit (260 characters including the terminator). " +
+                "Choose a shorter backup root or shorten the source folder hierarchy; no path will be silently truncated.");
     }
 
     public static bool IsWithinRoot(string rootDirectory, string candidatePath)
@@ -156,10 +168,10 @@ public static class PathSafety
 
     public static StringComparer GetFileSystemPathComparer(string directory)
     {
-        Directory.CreateDirectory(directory);
         var probeName = $".forma-backup-case-probe-{Guid.NewGuid():N}";
         var probePath = GetContainedPath(directory, probeName);
         var alternateCasePath = Path.Combine(directory, probeName.ToUpperInvariant());
+        Directory.CreateDirectory(directory);
 
         try
         {

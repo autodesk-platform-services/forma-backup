@@ -1,4 +1,5 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FormaBackup.ApiClient.RestApiResponses;
 
@@ -7,21 +8,21 @@ namespace FormaBackup.ApiClient.RestApiResponses;
  */
 public class ProjectsResponse
 {
-    [JsonProperty("links")] public ProjectsResponseLinks Links { get; set; }
+    [JsonPropertyName("links")] public ProjectsResponseLinks Links { get; set; }
 
-    [JsonProperty("data")] public List<ProjectResponseProject> Data { get; set; }
+    [JsonPropertyName("data")] public List<ProjectResponseProject> Data { get; set; }
 }
 
 public class ProjectsResponseLinks
 {
-    [JsonProperty("self")] public ProjectsResponseLink Self { get; set; }
+    [JsonPropertyName("self")] public ProjectsResponseLink Self { get; set; }
 
-    [JsonProperty("first")] public ProjectsResponseLink First { get; set; }
+    [JsonPropertyName("first")] public ProjectsResponseLink First { get; set; }
 
-    [JsonProperty("next")] public ProjectsResponseLink Next { get; set; }
+    [JsonPropertyName("next")] public ProjectsResponseLink Next { get; set; }
 }
 
 public class ProjectsResponseLink
 {
-    [JsonProperty("href")] public string Href { get; set; }
+    [JsonPropertyName("href")] public string Href { get; set; }
 }
