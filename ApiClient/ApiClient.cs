@@ -6,7 +6,8 @@ using System.Text;
 using System.Threading;
 using FormaBackup.ApiClient.Entities;
 using FormaBackup.ApiClient.RestApiResponses;
-using Newtonsoft.Json;
+using System.Text.Json;
+using System.Text.Json.Serialization;
 using File = FormaBackup.ApiClient.Entities.File;
 
 namespace FormaBackup.ApiClient;
@@ -18,8 +19,8 @@ public class ApiClient : IApiClient
     {
         Timeout = Timeout.InfiniteTimeSpan
     };
-    private string? _accessToken;
-    private DateTime? _accessTokenExpiresAt;
+    private sealed record AccessTokenState(string Value, DateTime ExpiresAt);
+    private AccessTokenState? _accessTokenState;
     private long _bytesCopied;
     private long _bytesDownloaded;
     private int _filesCopied;
@@ -55,7 +56,7 @@ public class ApiClient : IApiClient
             responseString = await response.Content.ReadAsStringAsync();
             HandleUnsuccessfulStatusCode(response, moreDetailsUrl);
         });
-        var projectResponse = JsonConvert.DeserializeObject<ProjectResponse>(responseString);
+        var projectResponse = JsonSerializer.Deserialize<ProjectResponse>(responseString);
         if (projectResponse?.Data?.Attributes is null ||
             projectResponse.Data.Relationships?.RootFolder?.Data is null)
             throw new InvalidDataException("The Autodesk project response did not contain the required fields.");
@@ -90,7 +91,7 @@ public class ApiClient : IApiClient
                 responseString = await response.Content.ReadAsStringAsync();
                 HandleUnsuccessfulStatusCode(response, moreDetailsUrl);
             });
-            var projectsResponse = JsonConvert.DeserializeObject<ProjectsResponse>(responseString);
+            var projectsResponse = JsonSerializer.Deserialize<ProjectsResponse>(responseString);
             if (projectsResponse?.Data is null)
                 throw new InvalidDataException("The Autodesk projects response did not contain a project list.");
             projectsResponses.Add(projectsResponse);
@@ -134,7 +135,7 @@ public class ApiClient : IApiClient
             responseString = await response.Content.ReadAsStringAsync();
             HandleUnsuccessfulStatusCode(response, moreDetailsUrl);
         });
-        var folderResponse = JsonConvert.DeserializeObject<FolderResponse>(responseString);
+        var folderResponse = JsonSerializer.Deserialize<FolderResponse>(responseString);
         if (folderResponse?.Data?.Relationships?.Parent?.Data is null)
             throw new InvalidDataException("The Autodesk folder response did not contain the required fields.");
         var parentFolderId = folderResponse.Data.Relationships.Parent.Data.Id;
@@ -174,7 +175,7 @@ public class ApiClient : IApiClient
                 responseString = await response.Content.ReadAsStringAsync();
                 HandleUnsuccessfulStatusCode(response, moreDetailsUrl);
             });
-            var folderContentsResponse = JsonConvert.DeserializeObject<FolderContentsResponse>(responseString);
+            var folderContentsResponse = JsonSerializer.Deserialize<FolderContentsResponse>(responseString);
             if (folderContentsResponse?.Data is null)
                 throw new InvalidDataException("The Autodesk folder-contents response did not contain an item list.");
             folderContentsResponses.Add(folderContentsResponse);
@@ -268,11 +269,10 @@ public class ApiClient : IApiClient
         foreach (var folder in folders) CreateDirectory(folder, rootDirectory);
     }
 
-    private async Task<string> GetSignedS3DownloadUrl(string bucketKey, string objectKey, CancellationToken ct)
+    internal async Task<string> GetSignedS3DownloadUrl(string bucketKey, string objectKey, CancellationToken ct)
     {
         // Build the endpoint URL
-        var signedUrlEndpoint =
-            $"https://developer.api.autodesk.com/oss/v2/buckets/{bucketKey}/objects/{objectKey}/signeds3download?minutesExpiration=30";
+        var signedUrlEndpoint = new StorageAddress(bucketKey, objectKey).SignedDownloadEndpoint;
 
         Config.Logger?.Debug($"Requesting signed S3 URL from endpoint: {signedUrlEndpoint}");
 
@@ -293,8 +293,8 @@ public class ApiClient : IApiClient
             var isValidJson = false;
             try
             {
-                var obj = JsonConvert.DeserializeObject(responseString);
-                isValidJson = obj != null;
+                using var document = JsonDocument.Parse(responseString);
+                isValidJson = document.RootElement.ValueKind != JsonValueKind.Null;
                 Config.Logger?.Debug($"Response is valid JSON: {isValidJson}");
             }
             catch
@@ -313,7 +313,7 @@ public class ApiClient : IApiClient
 
             // Parse the response to get the signed URL
             Config.Logger?.Debug("Parsing response JSON to extract signed URL");
-            var signedUrlResponse = JsonConvert.DeserializeObject<SignedUrlResponse>(responseString);
+            var signedUrlResponse = JsonSerializer.Deserialize<SignedUrlResponse>(responseString);
 
             if (signedUrlResponse == null || string.IsNullOrEmpty(signedUrlResponse.Url))
             {
@@ -351,8 +351,8 @@ public class ApiClient : IApiClient
     public async Task<FileInfo> DownloadFile(
         File file, string rootDirectory, CancellationToken ct = default)
     {
-        CreateDirectory(file.ParentFolder, rootDirectory);
         var downloadPath = PathSafety.GetContainedPath(rootDirectory, file.GetPath()[1..]);
+        CreateDirectory(file.ParentFolder, rootDirectory);
         
         // Check if we're in sync mode (rootDirectory is within the previous backup directory)
         var previousBackupDirectory = _previousBackupDirectory;
@@ -386,10 +386,12 @@ public class ApiClient : IApiClient
                         if (System.IO.File.Exists(downloadPath))
                         {
                             var existingFile = new FileInfo(downloadPath);
-                            if (existingFile.Length == file.StorageSize)
+                            if (await IsReusableLocalFile(downloadPath, file.StorageSize,
+                                    previousEntry.ContentSha256, Config.VerifyLocalHashes, ct))
                             {
                                 file.FileInfo = existingFile;
                                 file.FileSizeOnDisk = existingFile.Length;
+                                file.ContentSha256 = previousEntry.ContentSha256;
                                 Interlocked.Increment(ref _filesCopied);
                                 Interlocked.Add(ref _bytesCopied, file.StorageSize);
                                 Config.Logger?.Info(
@@ -399,7 +401,7 @@ public class ApiClient : IApiClient
                             else
                             {
                                 Config.Logger?.Warn(
-                                    $"File size mismatch for {file.Name}, re-downloading");
+                                    $"File size or SHA-256 verification failed for {file.Name}; downloading a fresh copy");
                                 // File exists but wrong size, will re-download below
                             }
                         }
@@ -424,14 +426,16 @@ public class ApiClient : IApiClient
 
                             if (System.IO.File.Exists(sourcePath))
                             {
-                                var sourceInfo = new FileInfo(sourcePath);
-                                if (sourceInfo.Length == file.StorageSize)
+                                if (await IsReusableLocalFile(sourcePath, file.StorageSize,
+                                        previousEntry.ContentSha256, Config.VerifyLocalHashes, ct))
                                     try
                                     {
                                         // Copy file from previous backup
-                                        System.IO.File.Copy(sourcePath, downloadPath, true);
+                                        await CopyFileAtomically(sourcePath, downloadPath, rootDirectory, file.StorageSize,
+                                            previousEntry.ContentSha256, Config.VerifyLocalHashes, ct);
                                         file.FileInfo = new FileInfo(downloadPath);
                                         file.FileSizeOnDisk = file.FileInfo.Length;
+                                        file.ContentSha256 = previousEntry.ContentSha256;
 
                                         // Verify the copy
                                         if (file.FileInfo.Length == file.StorageSize)
@@ -456,7 +460,7 @@ public class ApiClient : IApiClient
                                             // Continue anyway - will overwrite
                                         }
                                     }
-                                    catch (Exception ex)
+                                    catch (Exception ex) when (ex is not OperationCanceledException)
                                     {
                                         Config.Logger?.Warn(
                                             $"Failed to copy file from previous backup: {ex.Message}, downloading instead");
@@ -495,23 +499,7 @@ public class ApiClient : IApiClient
         {
             try
             {
-                // Extract bucketKey and objectKey from the file.DownloadUrl
-                var uri = new Uri(file.DownloadUrl);
-                Config.Logger?.Debug($"Download source: {uri.Host}{uri.AbsolutePath}");
-
-                var pathSegments = uri.AbsolutePath.Split(new[] { '/' }, StringSplitOptions.RemoveEmptyEntries);
-
-                // Log all path segments for debugging
-                for (var i = 0; i < pathSegments.Length; i++)
-                    Config.Logger?.Debug($"Path segment [{i}]: {pathSegments[i]}");
-
-                // Update indices to correctly extract bucket and object keys
-                // The URL format is typically: https://developer.api.autodesk.com/oss/v2/buckets/wip.dm.prod/objects/object-id.rvt
-                // When split, the segments are: ["oss", "v2", "buckets", "wip.dm.prod", "objects", "object-id.rvt"]
-                var bucketKey = pathSegments[3]; // Corrected from [2] to [3] to get actual bucket name
-                var objectKey = pathSegments[5]; // Corrected from [4] to [5] to get actual object ID
-
-                Config.Logger?.Debug($"Extracted bucket key: {bucketKey}, object key: {objectKey}");
+                var (bucketKey, objectKey) = StorageAddress.Parse(file.DownloadUrl);
 
                 // Get signed S3 URL for download
                 var signedUrl = await GetSignedS3DownloadUrl(bucketKey, objectKey, ct);
@@ -566,6 +554,7 @@ public class ApiClient : IApiClient
                     await using var contentStream = await response.Content.ReadAsStreamAsync(ct);
 
                     long totalBytesRead = 0;
+                    using var hasher = Config.VerifyLocalHashes ? IncrementalHash.CreateHash(HashAlgorithmName.SHA256) : null;
                     await using (var fileStream = new FileStream(
                                      temporaryDownloadPath,
                                      FileMode.CreateNew,
@@ -582,6 +571,9 @@ public class ApiClient : IApiClient
                         {
                             await fileStream.WriteAsync(buffer.AsMemory(0, bytesRead), ct);
                             totalBytesRead += bytesRead;
+                            hasher?.AppendData(buffer, 0, bytesRead);
+                            if (totalBytesRead > file.StorageSize)
+                                throw new HttpRequestException("The downloaded file exceeds the APS-reported size.");
 
                             if (totalBytesRead % (100 * 1024 * 1024) < 8192)
                                 Config.Logger?.Debug($"Downloaded {totalBytesRead / (1024 * 1024)} MB so far");
@@ -597,6 +589,7 @@ public class ApiClient : IApiClient
                     System.IO.File.Move(temporaryDownloadPath, downloadPath, true);
                     file.FileSizeOnDisk = totalBytesRead;
                     file.FileInfo = new FileInfo(downloadPath);
+                    file.ContentSha256 = hasher is null ? null : Convert.ToHexString(hasher.GetHashAndReset()).ToLowerInvariant();
 
                     Interlocked.Increment(ref _filesDownloaded);
                     Interlocked.Add(ref _bytesDownloaded, file.StorageSize);
@@ -635,9 +628,57 @@ public class ApiClient : IApiClient
         });
     }
 
+    internal static async Task<bool> IsReusableLocalFile(
+        string path, long expectedSize, string? expectedSha256, bool verifyHashes, CancellationToken ct = default)
+    {
+        var info = new FileInfo(path);
+        if (!info.Exists || info.Length != expectedSize) return false;
+        if (!verifyHashes) return true;
+        if (expectedSha256 is null || expectedSha256.Length != 64 || !expectedSha256.All(Uri.IsHexDigit))
+            return false; // A legacy entry is not a verified baseline.
+
+        await using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 65536,
+            FileOptions.Asynchronous | FileOptions.SequentialScan);
+        var actual = Convert.ToHexString(await SHA256.HashDataAsync(stream, ct));
+        return string.Equals(actual, expectedSha256, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static async Task CopyFileAtomically(
+        string sourcePath, string downloadPath, string rootDirectory, long expectedSize,
+        string? expectedSha256, bool verifyHashes, CancellationToken ct)
+    {
+        var temporaryPath = GetTemporaryDownloadPath(rootDirectory, downloadPath);
+        try
+        {
+            await using (var source = new FileStream(sourcePath, FileMode.Open, FileAccess.Read, FileShare.Read,
+                             65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            await using (var target = new FileStream(temporaryPath, FileMode.CreateNew, FileAccess.Write,
+                             FileShare.None, 65536, FileOptions.Asynchronous | FileOptions.SequentialScan))
+            {
+                await source.CopyToAsync(target, ct);
+                await target.FlushAsync(ct);
+            }
+            if (!await IsReusableLocalFile(temporaryPath, expectedSize, expectedSha256, verifyHashes, ct))
+                throw new IOException("The copied file failed size or SHA-256 verification.");
+            System.IO.File.Move(temporaryPath, downloadPath, true);
+        }
+        finally
+        {
+            if (System.IO.File.Exists(temporaryPath)) System.IO.File.Delete(temporaryPath);
+        }
+    }
+
     public async Task<List<FileInfo>> DownloadFiles(
         IEnumerable<File> fileList, string rootDirectory, CancellationToken ct = default)
     {
+        var files = fileList.ToList();
+        foreach (var file in files)
+        {
+            var target = PathSafety.GetContainedPath(rootDirectory, file.GetPath()[1..]);
+            // Check temporary/control paths before creating or cleaning a work
+            // directory. A too-long source path must not trigger local cleanup.
+            GetTemporaryDownloadPath(rootDirectory, target, createDirectory: false);
+        }
         PrepareDownloadWorkDirectory(rootDirectory);
         ConcurrentBag<FileInfo> fileInfoBag = new();  // Thread-safe collection
 
@@ -649,7 +690,7 @@ public class ApiClient : IApiClient
 
         try
         {
-            await Parallel.ForEachAsync(fileList, parallelOptions, async (file, ctx) =>
+            await Parallel.ForEachAsync(files, parallelOptions, async (file, ctx) =>
             {
                 var fileInfo = await DownloadFile(file, rootDirectory, ctx);
                 fileInfoBag.Add(fileInfo);  // Safe for concurrent access
@@ -712,7 +753,7 @@ public class ApiClient : IApiClient
         return System.IO.File.Exists(path) && stem.Length == 32 && stem.All(Uri.IsHexDigit);
     }
 
-    private static string GetTemporaryDownloadPath(string rootDirectory, string downloadPath)
+    private static string GetTemporaryDownloadPath(string rootDirectory, string downloadPath, bool createDirectory = true)
     {
         var relativeDownloadPath = Path.GetRelativePath(Path.GetFullPath(rootDirectory), downloadPath);
         var hash = Convert.ToHexString(
@@ -720,10 +761,11 @@ public class ApiClient : IApiClient
             [..32]
             .ToLowerInvariant();
         var workDirectory = PathSafety.GetContainedPath(rootDirectory, DownloadWorkDirectoryName);
-        Directory.CreateDirectory(workDirectory);
-        return PathSafety.GetContainedPath(
+        var temporaryPath = PathSafety.GetContainedPath(
             rootDirectory,
             Path.Combine(DownloadWorkDirectoryName, $"{hash}.part"));
+        if (createDirectory) Directory.CreateDirectory(workDirectory);
+        return temporaryPath;
     }
 
     private Folder MapFolderFromFolderContentsResponseData(string projectId, string parentFolderId,
@@ -800,7 +842,7 @@ public class ApiClient : IApiClient
             StorageSize = included.Attributes.StorageSize,
             Hidden = included.Attributes.Hidden,
             Reserved = included.Attributes.Reserved,
-            ReservedTime = included.Attributes.ReservedTime,
+            ReservedTime = included.Attributes.ReservedTime.GetValueOrDefault(),
             ReservedUserId = included.Attributes.ReservedUserId,
             ReservedUserName = included.Attributes.ReservedUserName
         };
@@ -818,7 +860,20 @@ public class ApiClient : IApiClient
 
         response.Dispose();
         accessToken = await RefreshRejectedAccessToken(accessToken, cancellationToken);
-        return await SendAuthorizedRequestAsync(validatedUri, accessToken, cancellationToken);
+        var replay = await SendAuthorizedRequestAsync(validatedUri, accessToken, cancellationToken);
+        try
+        {
+            if (replay.StatusCode == HttpStatusCode.Unauthorized)
+                await InvalidateRejectedAccessToken(accessToken, cancellationToken);
+            return replay;
+        }
+        catch
+        {
+            // A cancelled invalidation never transfers response ownership to
+            // the caller's using scope, so this method must dispose it.
+            replay.Dispose();
+            throw;
+        }
     }
 
     private async Task<HttpResponseMessage> SendAuthorizedRequestAsync(
@@ -847,16 +902,19 @@ public class ApiClient : IApiClient
     private async Task<string> EnsureAccessToken(CancellationToken cancellationToken = default)
     {
         Config.Logger?.Trace("Top");
-        if (HasValidAccessToken()) return _accessToken!;
+        var cached = GetValidAccessToken();
+        if (cached is not null) return cached.Value;
 
         await _accessTokenRefreshLock.WaitAsync(cancellationToken);
         try
         {
-            if (HasValidAccessToken()) return _accessToken!;
+            cached = GetValidAccessToken();
+            if (cached is not null) return cached.Value;
 
             Config.Logger?.Trace("Access token expired or null, calling GetAccessToken");
-            (_accessToken, _accessTokenExpiresAt) = await GetAccessToken();
-            return _accessToken;
+            var (value, expiresAt) = await GetAccessToken(cancellationToken);
+            Volatile.Write(ref _accessTokenState, new AccessTokenState(value, expiresAt));
+            return value;
         }
         finally
         {
@@ -871,13 +929,14 @@ public class ApiClient : IApiClient
         await _accessTokenRefreshLock.WaitAsync(cancellationToken);
         try
         {
-            if (HasValidAccessToken() && !string.Equals(_accessToken, rejectedAccessToken, StringComparison.Ordinal))
-                return _accessToken!;
+            var cached = GetValidAccessToken();
+            if (cached is not null && !string.Equals(cached.Value, rejectedAccessToken, StringComparison.Ordinal))
+                return cached.Value;
 
-            _accessToken = null;
-            _accessTokenExpiresAt = null;
-            (_accessToken, _accessTokenExpiresAt) = await GetAccessToken();
-            return _accessToken;
+            Volatile.Write(ref _accessTokenState, null);
+            var (value, expiresAt) = await GetAccessToken(cancellationToken);
+            Volatile.Write(ref _accessTokenState, new AccessTokenState(value, expiresAt));
+            return value;
         }
         finally
         {
@@ -885,12 +944,24 @@ public class ApiClient : IApiClient
         }
     }
 
-    private bool HasValidAccessToken()
+    private async Task InvalidateRejectedAccessToken(string rejectedAccessToken, CancellationToken cancellationToken)
     {
-        return !string.IsNullOrWhiteSpace(_accessToken) && _accessTokenExpiresAt > DateTime.UtcNow;
+        await _accessTokenRefreshLock.WaitAsync(cancellationToken);
+        try
+        {
+            if (string.Equals(Volatile.Read(ref _accessTokenState)?.Value, rejectedAccessToken, StringComparison.Ordinal))
+                Volatile.Write(ref _accessTokenState, null);
+        }
+        finally { _accessTokenRefreshLock.Release(); }
     }
 
-    private async Task<(string, DateTime)> GetAccessToken()
+    private AccessTokenState? GetValidAccessToken()
+    {
+        var snapshot = Volatile.Read(ref _accessTokenState);
+        return snapshot?.ExpiresAt > DateTime.UtcNow ? snapshot : null;
+    }
+
+    private async Task<(string, DateTime)> GetAccessToken(CancellationToken cancellationToken)
     {
         Config.Logger?.Trace("Top");
         const string moreDetailsUrl =
@@ -908,10 +979,10 @@ public class ApiClient : IApiClient
         using var requestMessage = new HttpRequestMessage(HttpMethod.Post, authenticateEndpoint);
         requestMessage.Headers.Authorization = new AuthenticationHeaderValue("Basic", base64ClientIdAndSecretBytes);
         requestMessage.Content = body;
-        using var response = await Config.HttpClient.SendAsync(requestMessage);
-        var responseString = await response.Content.ReadAsStringAsync();
+        using var response = await Config.HttpClient.SendAsync(requestMessage, cancellationToken);
+        var responseString = await response.Content.ReadAsStringAsync(cancellationToken);
         HandleUnsuccessfulStatusCode(response, moreDetailsUrl);
-        var authResponse = JsonConvert.DeserializeObject<AuthenticateResponse>(responseString);
+        var authResponse = JsonSerializer.Deserialize<AuthenticateResponse>(responseString);
         if (authResponse is null || string.IsNullOrWhiteSpace(authResponse.AccessToken) || authResponse.ExpiresIn <= 0)
             throw new InvalidDataException(
                 "The Autodesk authentication response did not contain a valid access token and expiry.");
@@ -985,8 +1056,9 @@ public class ApiClient : IApiClient
             }
             case HttpStatusCode.Unauthorized or HttpStatusCode.Forbidden:
             {
-                _accessToken = null;
-                _accessTokenExpiresAt = null;
+                // A 403 is a permission failure, not an expired token. A 401 is
+                // invalidated by SendAuthorizedGetAsync while holding the lock,
+                // and only if it still refers to the rejected token generation.
                 var unauthorizedAccessException = new HttpRequestException(
                     "The Autodesk API rejected the request credentials or permissions.",
                     null,
@@ -1023,6 +1095,7 @@ public class ApiClient : IApiClient
     // Helper class to deserialize the API response
     private class SignedUrlResponse
     {
-        [JsonProperty("url")] public string Url { get; set; }
+        public SignedUrlResponse() { }
+        [JsonPropertyName("url")] public string Url { get; set; }
     }
 }

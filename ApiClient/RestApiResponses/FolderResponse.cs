@@ -1,8 +1,9 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FormaBackup.ApiClient.RestApiResponses;
 
 public class FolderResponse
 {
-    [JsonProperty("data")] public FolderContentsResponseData Data { get; set; }
+    [JsonPropertyName("data")] public FolderContentsResponseData Data { get; set; }
 }

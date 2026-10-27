@@ -1,191 +1,192 @@
-﻿using Newtonsoft.Json;
+﻿using System.Text.Json;
+using System.Text.Json.Serialization;
 
 namespace FormaBackup.ApiClient.RestApiResponses;
 
 public class FolderContentsResponse
 {
-    [JsonProperty("links")] public FolderContentsResponseLinks Links { get; set; }
+    [JsonPropertyName("links")] public FolderContentsResponseLinks Links { get; set; }
 
-    [JsonProperty("data")] public List<FolderContentsResponseData> Data { get; set; }
+    [JsonPropertyName("data")] public List<FolderContentsResponseData> Data { get; set; }
 
-    [JsonProperty("included")] public List<FolderContentsResponseIncluded> Included { get; set; }
+    [JsonPropertyName("included")] public List<FolderContentsResponseIncluded> Included { get; set; }
 }
 
 public class FolderContentsResponseLinks
 {
-    [JsonProperty("self")] public FolderContentsResponseLink Self { get; set; }
+    [JsonPropertyName("self")] public FolderContentsResponseLink Self { get; set; }
 
-    [JsonProperty("first")] public FolderContentsResponseLink First { get; set; }
+    [JsonPropertyName("first")] public FolderContentsResponseLink First { get; set; }
 
-    [JsonProperty("next")] public FolderContentsResponseLink Next { get; set; }
+    [JsonPropertyName("next")] public FolderContentsResponseLink Next { get; set; }
 }
 
 public class FolderContentsResponseLink
 {
-    [JsonProperty("href")] public string Href { get; set; }
+    [JsonPropertyName("href")] public string Href { get; set; }
 }
 
 public class FolderContentsResponseDataAttributesExtensionSchema
 {
-    [JsonProperty("href")] public string Href { get; set; }
+    [JsonPropertyName("href")] public string Href { get; set; }
 }
 
 public class FolderContentsResponseData
 {
-    [JsonProperty("type")] public string Type { get; set; }
-    [JsonProperty("id")] public string Id { get; set; }
-    [JsonProperty("attributes")] public FolderContentsResponseDataAttributes Attributes { get; set; }
-    [JsonProperty("relationships")] public FolderContentsResponseRelationships Relationships { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; }
+    [JsonPropertyName("attributes")] public FolderContentsResponseDataAttributes Attributes { get; set; }
+    [JsonPropertyName("relationships")] public FolderContentsResponseRelationships Relationships { get; set; }
 }
 
 public class FolderContentsResponseDataAttributesExtension
 {
-    [JsonProperty("type")] public string Type { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
 
-    [JsonProperty("version")] public string Version { get; set; }
+    [JsonPropertyName("version")] public string Version { get; set; }
 
-    [JsonProperty("schema")] public FolderContentsResponseDataAttributesExtensionSchema Schema { get; set; }
+    [JsonPropertyName("schema")] public FolderContentsResponseDataAttributesExtensionSchema Schema { get; set; }
 
-    [JsonProperty("data")] public FolderContentsResponseDataAttributesExtensionData Data { get; set; }
+    [JsonPropertyName("data")] public FolderContentsResponseDataAttributesExtensionData Data { get; set; }
 }
 
 public class FolderContentsResponseDataAttributesExtensionData
 {
-    [JsonProperty("sourceFileName")] public string SourceFileName { get; set; }
+    [JsonPropertyName("sourceFileName")] public string SourceFileName { get; set; }
 
-    [JsonProperty("visibleTypes")] public string[] VisibleTypes { get; set; }
+    [JsonPropertyName("visibleTypes")] public string[] VisibleTypes { get; set; }
 
-    [JsonProperty("allowedTypes")] public string[] AllowedTypes { get; set; }
+    [JsonPropertyName("allowedTypes")] public string[] AllowedTypes { get; set; }
 
-    [JsonProperty("namingStandardIds")] public string[] NamingStandardIds { get; set; }
+    [JsonPropertyName("namingStandardIds")] public string[] NamingStandardIds { get; set; }
 }
 
 public class FolderContentsResponseDataAttributes
 {
-    [JsonProperty("name")] public string Name { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; }
 
-    [JsonProperty("displayName")] public string DisplayName { get; set; }
+    [JsonPropertyName("displayName")] public string DisplayName { get; set; }
 
-    [JsonProperty("createTime")] public DateTime CreateTime { get; set; }
+    [JsonPropertyName("createTime")] public DateTime CreateTime { get; set; }
 
-    [JsonProperty("createUserId")] public string CreateUserId { get; set; }
+    [JsonPropertyName("createUserId")] public string CreateUserId { get; set; }
 
-    [JsonProperty("createUserName")] public string CreateUserName { get; set; }
+    [JsonPropertyName("createUserName")] public string CreateUserName { get; set; }
 
-    [JsonProperty("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
+    [JsonPropertyName("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
 
-    [JsonProperty("lastModifiedUserId")] public string LastModifiedUserId { get; set; }
+    [JsonPropertyName("lastModifiedUserId")] public string LastModifiedUserId { get; set; }
 
-    [JsonProperty("lastModifiedUserName")] public string LastModifiedUserName { get; set; }
+    [JsonPropertyName("lastModifiedUserName")] public string LastModifiedUserName { get; set; }
 
-    [JsonProperty("lastModifiedTimeRollup")]
+    [JsonPropertyName("lastModifiedTimeRollup")]
     public DateTime LastModifiedTimeRollup { get; set; }
 
-    [JsonProperty("path")] public string Path { get; set; }
+    [JsonPropertyName("path")] public string Path { get; set; }
 
-    [JsonProperty("objectCount")] public int ObjectCount { get; set; }
+    [JsonPropertyName("objectCount")] public int ObjectCount { get; set; }
 
-    [JsonProperty("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
 
-    [JsonProperty("extension")] public FolderContentsResponseDataAttributesExtension Extension { get; set; }
+    [JsonPropertyName("extension")] public FolderContentsResponseDataAttributesExtension Extension { get; set; }
 }
 
 public class FolderContentsResponseIncluded
 {
-    [JsonProperty("type")] public string Type { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
 
-    [JsonProperty("id")] public string Id { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; }
 
-    [JsonProperty("attributes")] public FolderContentsResponseIncludedAttributes Attributes { get; set; }
+    [JsonPropertyName("attributes")] public FolderContentsResponseIncludedAttributes Attributes { get; set; }
 
-    [JsonProperty("relationships")] public FolderContentsResponseIncludeRelationships Relationships { get; set; }
+    [JsonPropertyName("relationships")] public FolderContentsResponseIncludeRelationships Relationships { get; set; }
 }
 
 public class FolderContentsResponseIncludedAttributes
 {
-    [JsonProperty("name")] public string Name { get; set; }
+    [JsonPropertyName("name")] public string Name { get; set; }
 
-    [JsonProperty("displayName")] public string DisplayName { get; set; }
+    [JsonPropertyName("displayName")] public string DisplayName { get; set; }
 
-    [JsonProperty("createTime")] public DateTime CreateTime { get; set; }
+    [JsonPropertyName("createTime")] public DateTime CreateTime { get; set; }
 
-    [JsonProperty("createUserId")] public string CreateUserId { get; set; }
+    [JsonPropertyName("createUserId")] public string CreateUserId { get; set; }
 
-    [JsonProperty("createUserName")] public string CreateUserName { get; set; }
+    [JsonPropertyName("createUserName")] public string CreateUserName { get; set; }
 
-    [JsonProperty("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
+    [JsonPropertyName("lastModifiedTime")] public DateTime LastModifiedTime { get; set; }
 
-    [JsonProperty("lastModifiedUserId")] public string LastModifiedUserId { get; set; }
+    [JsonPropertyName("lastModifiedUserId")] public string LastModifiedUserId { get; set; }
 
-    [JsonProperty("lastModifiedUserName")] public string LastModifiedUserName { get; set; }
+    [JsonPropertyName("lastModifiedUserName")] public string LastModifiedUserName { get; set; }
 
-    [JsonProperty("versionNumber")] public int VersionNumber { get; set; }
+    [JsonPropertyName("versionNumber")] public int VersionNumber { get; set; }
 
-    [JsonProperty("storageSize")] public long StorageSize { get; set; }
+    [JsonPropertyName("storageSize")] public long StorageSize { get; set; }
 
-    [JsonProperty("fileType")] public string FileType { get; set; }
+    [JsonPropertyName("fileType")] public string FileType { get; set; }
 
-    [JsonProperty("hidden")] public bool Hidden { get; set; }
+    [JsonPropertyName("hidden")] public bool Hidden { get; set; }
 
-    [JsonProperty("reserved")] public bool Reserved { get; set; }
+    [JsonPropertyName("reserved")] public bool Reserved { get; set; }
 
-    [JsonProperty("reservedTime")] public DateTime ReservedTime { get; set; }
+    [JsonPropertyName("reservedTime")] public DateTime? ReservedTime { get; set; }
 
-    [JsonProperty("reservedUserId")] public string ReservedUserId { get; set; }
+    [JsonPropertyName("reservedUserId")] public string ReservedUserId { get; set; }
 
-    [JsonProperty("reservedUserName")] public string ReservedUserName { get; set; }
+    [JsonPropertyName("reservedUserName")] public string ReservedUserName { get; set; }
 }
 
 public class FolderContentsResponseIncludeRelationships
 {
-    [JsonProperty("storage")] public FolderContentsResponseIncludeRelationshipsStorage Storage { get; set; }
+    [JsonPropertyName("storage")] public FolderContentsResponseIncludeRelationshipsStorage Storage { get; set; }
 }
 
 public class FolderContentsResponseIncludeRelationshipsStorage
 {
-    [JsonProperty("data")] public FolderContentsResponseIncludeRelationshipsStorageData Data { get; set; }
+    [JsonPropertyName("data")] public FolderContentsResponseIncludeRelationshipsStorageData Data { get; set; }
 
-    [JsonProperty("meta")] public FolderContentsResponseIncludeRelationshipsStorageMeta Meta { get; set; }
+    [JsonPropertyName("meta")] public FolderContentsResponseIncludeRelationshipsStorageMeta Meta { get; set; }
 }
 
 public class FolderContentsResponseIncludeRelationshipsStorageMeta
 {
-    [JsonProperty("link")] public FolderContentsResponseLink Link { get; set; }
+    [JsonPropertyName("link")] public FolderContentsResponseLink Link { get; set; }
 }
 
 public class FolderContentsResponseIncludeRelationshipsStorageData
 {
-    [JsonProperty("type")] public string Type { get; set; }
-    [JsonProperty("id")] public string Id { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; }
 }
 
 public class FolderContentsResponseRelationships
 {
-    [JsonProperty("parent")] public FolderContentsResponseRelationshipsParent Parent { get; set; }
+    [JsonPropertyName("parent")] public FolderContentsResponseRelationshipsParent Parent { get; set; }
 
-    [JsonProperty("tip")] public FolderContentsResponseRelationshipsTip Tip { get; set; }
+    [JsonPropertyName("tip")] public FolderContentsResponseRelationshipsTip Tip { get; set; }
 }
 
 public class FolderContentsResponseRelationshipsParent
 {
-    [JsonProperty("data")] public FolderContentsResponseRelationshipsParentData Data { get; set; }
+    [JsonPropertyName("data")] public FolderContentsResponseRelationshipsParentData Data { get; set; }
 }
 
 public class FolderContentsResponseRelationshipsParentData
 {
-    [JsonProperty("type")] public string Type { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
 
-    [JsonProperty("id")] public string Id { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; }
 }
 
 public class FolderContentsResponseRelationshipsTip
 {
-    [JsonProperty("data")] public FolderContentsResponseRelationshipsTipData Data { get; set; }
+    [JsonPropertyName("data")] public FolderContentsResponseRelationshipsTipData Data { get; set; }
 }
 
 public class FolderContentsResponseRelationshipsTipData
 {
-    [JsonProperty("type")] public string Type { get; set; }
+    [JsonPropertyName("type")] public string Type { get; set; }
 
-    [JsonProperty("id")] public string Id { get; set; }
+    [JsonPropertyName("id")] public string Id { get; set; }
 }

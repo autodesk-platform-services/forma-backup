@@ -18,39 +18,6 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-function Assert-RequiredEnvironment {
-    $credentialNames = @(
-        'FORMA_BACKUP_CLIENT_ID',
-        'FORMA_BACKUP_CLIENT_SECRET'
-    )
-
-    $missingNames = @(
-        foreach ($name in $credentialNames) {
-            $value = [Environment]::GetEnvironmentVariable($name, 'Process')
-            if ([string]::IsNullOrWhiteSpace($value)) {
-                $name
-            }
-        }
-    )
-
-    if ($missingNames.Count -gt 0) {
-        throw (
-            "Missing required environment variable(s): {0}. " +
-            "Set them in the environment of the user running Forma Backup. " +
-            "Credentials are deliberately not accepted as script parameters."
-        ) -f ($missingNames -join ', ')
-    }
-
-    $accountId = [Environment]::GetEnvironmentVariable('FORMA_BACKUP_ACCOUNT_ID', 'Process')
-    $hubId = [Environment]::GetEnvironmentVariable('FORMA_BACKUP_HUB_ID', 'Process')
-    if ([string]::IsNullOrWhiteSpace($accountId) -and [string]::IsNullOrWhiteSpace($hubId)) {
-        throw (
-            'Set either FORMA_BACKUP_ACCOUNT_ID or FORMA_BACKUP_HUB_ID. ' +
-            'Forma Backup derives the missing identifier from the one provided.'
-        )
-    }
-}
-
 function Assert-NoCredentialArguments {
     param([string[]]$Arguments)
 
@@ -106,18 +73,13 @@ function Resolve-FormaBackupExecutable {
     )
 }
 
-Assert-RequiredEnvironment
+# The application alone parses .env.local as data and validates APS/legacy
+# environment aliases. Never dot-source a settings file or place secrets in args.
 Assert-NoCredentialArguments -Arguments $ExtraArgs
 
-if (-not (Test-Path -LiteralPath $BackupDirectory)) {
-    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
-}
-
-if (-not (Test-Path -LiteralPath $BackupDirectory -PathType Container)) {
-    throw "Backup directory '$BackupDirectory' is not a directory."
-}
-
-$resolvedBackupDirectory = (Resolve-Path -LiteralPath $BackupDirectory).Path
+# Do not create destination directories before settings validation or when the
+# caller selected --enumerate-only.
+$resolvedBackupDirectory = [IO.Path]::GetFullPath($BackupDirectory)
 $resolvedExecutable = Resolve-FormaBackupExecutable -RequestedPath $ExecutablePath
 $applicationArguments = @(
     '--backupdirectory', $resolvedBackupDirectory,

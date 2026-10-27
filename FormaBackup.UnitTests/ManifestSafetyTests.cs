@@ -9,7 +9,7 @@ using FormaBackup.Backup.Entities;
 using FluentAssertions;
 using Library.Logger;
 using NSubstitute;
-using Newtonsoft.Json;
+using System.Text.Json;
 using Xunit;
 using ApiFile = FormaBackup.ApiClient.Entities.File;
 using File = System.IO.File;
@@ -266,7 +266,7 @@ public class ManifestSafetyTests
             var manifest = new BackupManifest();
             manifest.BindToSource(AccountId, $"b.{AccountId}");
             Action act = () => manifest.SaveToFile(destinationDirectory);
-            act.Should().Throw<IOException>();
+            act.Should().Throw<Exception>().Where(exception => exception is IOException || exception is UnauthorizedAccessException);
             Directory.GetFileSystemEntries(root, "BackupManifest.json.tmp-*").Should().BeEmpty();
         }
         finally

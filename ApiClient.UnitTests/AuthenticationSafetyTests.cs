@@ -76,6 +76,55 @@ public class AuthenticationSafetyTests
     }
 
     [Fact]
+    public async Task ForbiddenProject_Response_Should_Not_Discard_A_Valid_Shared_Token()
+    {
+        var authenticationCalls = 0;
+        var apiCalls = 0;
+        var client = CreateClient(new StubHandler(request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                Interlocked.Increment(ref authenticationCalls);
+                return Response(request, HttpStatusCode.OK, "{\"access_token\":\"valid-token\",\"expires_in\":3600}");
+            }
+            return Interlocked.Increment(ref apiCalls) == 1
+                ? Response(request, HttpStatusCode.Forbidden, "permission denied")
+                : Response(request, HttpStatusCode.OK, "{\"links\":{},\"data\":[]}");
+        }));
+        Func<Task> denied = () => client.GetProjects();
+        await denied.Should().ThrowAsync<HttpRequestException>();
+        (await client.GetProjects()).Should().BeEmpty();
+        authenticationCalls.Should().Be(1);
+    }
+
+    [Fact]
+    public async Task ConcurrentRejectedRequests_Should_Refresh_Only_The_Rejected_Generation()
+    {
+        const int concurrent = 12;
+        var authenticationCalls = 0;
+        var rejectedCalls = 0;
+        var releaseRejectedRequests = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var client = CreateClient(new AsyncHandler(async request =>
+        {
+            if (request.Method == HttpMethod.Post)
+            {
+                var number = Interlocked.Increment(ref authenticationCalls);
+                return Response(request, HttpStatusCode.OK, $"{{\"access_token\":\"token-{number}\",\"expires_in\":3600}}");
+            }
+            if (request.Headers.Authorization?.Parameter == "token-1")
+            {
+                if (Interlocked.Increment(ref rejectedCalls) == concurrent) releaseRejectedRequests.SetResult();
+                await releaseRejectedRequests.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                return Response(request, HttpStatusCode.Unauthorized, "expired");
+            }
+            return Response(request, HttpStatusCode.OK, "{\"links\":{},\"data\":[]}");
+        }));
+        await Task.WhenAll(Enumerable.Range(0, concurrent).Select(_ => client.GetProjects()));
+        authenticationCalls.Should().Be(2);
+        rejectedCalls.Should().Be(concurrent);
+    }
+
+    [Fact]
     public async Task Pagination_Should_Reject_Foreign_Bearer_Destination()
     {
         var requests = 0;
@@ -196,5 +245,12 @@ public class AuthenticationSafetyTests
         {
             return Task.FromResult(_responseFactory(request));
         }
+    }
+
+    private sealed class AsyncHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, Task<HttpResponseMessage>> _respond;
+        public AsyncHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond) => _respond = respond;
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken) => _respond(request);
     }
 }

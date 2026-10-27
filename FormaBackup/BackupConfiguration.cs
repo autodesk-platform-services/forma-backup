@@ -15,6 +15,9 @@ public class BackupConfiguration
 
     public BackupConfiguration(CommandLineArgs commandLineArgs) => MapArgs(commandLineArgs);
 
+    public BackupConfiguration(CommandLineArgs commandLineArgs, IReadOnlyDictionary<string, string?> settings) =>
+        MapArgs(commandLineArgs, settings);
+
     public string BackupDirectory { get; set; } = string.Empty;
     public string ClientId { get; private set; } = string.Empty;
     public string ClientSecret { get; private set; } = string.Empty;
@@ -29,7 +32,7 @@ public class BackupConfiguration
     public List<string> ProjectsToExclude { get; private set; } = new();
     public bool DebugLogging { get; private set; }
     public bool TraceLogging { get; private set; }
-    public int SmtpPort { get; private set; } = 25;
+    public int SmtpPort { get; private set; } = 587;
     public string? SmtpHost { get; private set; }
     public string? SmtpFromAddress { get; private set; }
     public string? SmtpFromName { get; private set; }
@@ -37,10 +40,14 @@ public class BackupConfiguration
     public string? SmtpUsername { get; private set; }
     public string? SmtpPassword { get; private set; }
     public bool SmtpEnableSsl { get; private set; }
+    public string SmtpSecurity { get; private set; } = "starttls";
     public bool ForceFullDownload { get; private set; }
+    public bool VerifyLocalHashes { get; private set; }
+    public bool EnumerateOnly { get; private set; }
 
-    private void MapArgs(CommandLineArgs commandLineArgs)
+    private void MapArgs(CommandLineArgs commandLineArgs, IReadOnlyDictionary<string, string?>? settings = null)
     {
+        settings ??= SettingsLoader.Load();
         if (string.IsNullOrWhiteSpace(commandLineArgs.BackupDirectory))
             throw new ArgumentException("Backup directory cannot be empty.");
 
@@ -59,21 +66,25 @@ public class BackupConfiguration
 
         ClientId = GetRequiredValue(
             commandLineArgs.ClientId,
-            "FORMA_BACKUP_CLIENT_ID",
+            settings,
+            new[] { "FORMA_BACKUP_CLIENT_ID", "APS_CLIENT_ID" },
             "APS client ID");
         ClientSecret = GetRequiredValue(
             commandLineArgs.ClientSecret,
-            "FORMA_BACKUP_CLIENT_SECRET",
-            "APS client secret");
+            settings,
+            new[] { "FORMA_BACKUP_CLIENT_SECRET", "APS_CLIENT_SECRET" },
+            "APS client secret",
+            trim: false);
 
         var commandLineAccountId = FirstNonEmpty(commandLineArgs.AccountId);
         var commandLineHubId = FirstNonEmpty(commandLineArgs.HubId);
+        var legacyAccountId = FirstNonEmpty(Setting(settings, "FORMA_BACKUP_ACCOUNT_ID"));
+        var legacyHubId = FirstNonEmpty(Setting(settings, "FORMA_BACKUP_HUB_ID"));
         var identifiers = commandLineAccountId != null || commandLineHubId != null
             ? ResolveIdentifiers(commandLineAccountId, commandLineHubId, "command line")
-            : ResolveIdentifiers(
-                Environment.GetEnvironmentVariable("FORMA_BACKUP_ACCOUNT_ID"),
-                Environment.GetEnvironmentVariable("FORMA_BACKUP_HUB_ID"),
-                "environment");
+            : legacyAccountId != null || legacyHubId != null
+                ? ResolveIdentifiers(legacyAccountId, legacyHubId, "FORMA_BACKUP settings")
+                : ResolveIdentifiers(null, Setting(settings, "FORMA_HUB_ID"), "settings");
 
         AccountId = identifiers.AccountId;
         HubId = identifiers.HubId;
@@ -81,6 +92,9 @@ public class BackupConfiguration
         RetryAttempts = commandLineArgs.RetryAttempts;
         InitialRetryInSeconds = commandLineArgs.InitialRetryInSeconds;
         DryRun = commandLineArgs.DryRun;
+        EnumerateOnly = commandLineArgs.EnumerateOnly;
+        if (DryRun && EnumerateOnly)
+            throw new ArgumentException("Choose --dryrun (placeholders) or --enumerate-only (no destination writes), not both.");
         BackupsToRotate = commandLineArgs.BackupsToRotate;
         if (BackupsToRotate < 1)
             throw new ArgumentOutOfRangeException(
@@ -99,26 +113,49 @@ public class BackupConfiguration
         DebugLogging = commandLineArgs.DebugLogging;
         TraceLogging = commandLineArgs.TraceLogging;
         SmtpPort = commandLineArgs.SmtpPort;
+        if (SmtpPort is < 1 or > 65535)
+            throw new ArgumentOutOfRangeException(nameof(commandLineArgs.SmtpPort), "SMTP port must be between 1 and 65535.");
         SmtpHost = commandLineArgs.SmtpHost;
         SmtpFromAddress = commandLineArgs.SmtpFromAddress;
         SmtpFromName = commandLineArgs.SmtpFromName;
         SmtpToAddress = commandLineArgs.SmtpToAddress;
         SmtpUsername = commandLineArgs.SmtpUsername;
-        SmtpPassword = FirstNonEmpty(
-            commandLineArgs.SmtpPassword,
-            Environment.GetEnvironmentVariable("FORMA_BACKUP_SMTP_PASSWORD"));
-        SmtpEnableSsl = commandLineArgs.SmtpEnableSsl;
+        SmtpPassword = FirstNonEmptyRaw(commandLineArgs.SmtpPassword, Setting(settings, "FORMA_BACKUP_SMTP_PASSWORD"));
+        SmtpSecurity = (commandLineArgs.SmtpSecurity ?? "starttls").Trim().ToLowerInvariant();
+        if (SmtpSecurity is not ("starttls" or "ssl" or "none"))
+            throw new ArgumentException("SMTP security must be starttls, ssl, or none.");
+        if (commandLineArgs.SmtpEnableSsl)
+        {
+            if (SmtpSecurity == "none")
+                throw new ArgumentException("--smtpenablessl cannot be combined with --smtpsecurity none.");
+            if (SmtpSecurity != "ssl") SmtpSecurity = SmtpPort == 465 ? "ssl" : "starttls";
+        }
+        if (SmtpSecurity == "none" && (!string.IsNullOrEmpty(SmtpUsername) || !string.IsNullOrEmpty(SmtpPassword)))
+            throw new ArgumentException("SMTP credentials require TLS. Use --smtpsecurity starttls or ssl.");
+        if (string.IsNullOrEmpty(SmtpUsername) != string.IsNullOrEmpty(SmtpPassword))
+            throw new ArgumentException("Provide both the SMTP username and password, or neither.");
+        SmtpEnableSsl = SmtpSecurity != "none";
         ForceFullDownload = commandLineArgs.ForceFullDownload;
+        VerifyLocalHashes = commandLineArgs.VerifyLocalHashes;
     }
 
-    private static string GetRequiredValue(string? commandLineValue, string environmentVariable, string displayName)
+    private static string GetRequiredValue(
+        string? commandLineValue, IReadOnlyDictionary<string, string?> settings,
+        string[] names, string displayName, bool trim = true)
     {
-        var value = FirstNonEmpty(commandLineValue, Environment.GetEnvironmentVariable(environmentVariable));
-        if (!string.IsNullOrWhiteSpace(value)) return value;
+        var candidates = new[] { commandLineValue }.Concat(names.Select(name => Setting(settings, name))).ToArray();
+        var value = trim ? FirstNonEmpty(candidates) : FirstNonEmptyRaw(candidates);
+        if (!string.IsNullOrWhiteSpace(value)) return value!;
 
         throw new ArgumentException(
-            $"Missing {displayName}. Supply the matching command-line option or set {environmentVariable}.");
+            $"Missing {displayName}. Supply the matching command-line option or set {string.Join(" or ", names)} in the process environment or .env.local.");
     }
+
+    private static string? Setting(IReadOnlyDictionary<string, string?> settings, string name) =>
+        settings.TryGetValue(name, out var value) ? value : null;
+
+    private static string? FirstNonEmptyRaw(params string?[] values) =>
+        values.FirstOrDefault(value => !string.IsNullOrWhiteSpace(value));
 
     private static string? FirstNonEmpty(params string?[] values)
     {
@@ -156,7 +193,7 @@ public class BackupConfiguration
         if (normalizedAccountId == null && normalizedHubId == null)
             throw new ArgumentException(
                 "Missing Forma/ACC account identifier. Supply --accountid or --hubid, or set " +
-                "FORMA_BACKUP_ACCOUNT_ID or FORMA_BACKUP_HUB_ID.");
+                "FORMA_HUB_ID, FORMA_BACKUP_ACCOUNT_ID, or FORMA_BACKUP_HUB_ID in the environment or .env.local.");
 
         normalizedAccountId ??= RemoveHubPrefix(normalizedHubId!);
         normalizedHubId ??= $"b.{normalizedAccountId}";

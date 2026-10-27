@@ -33,7 +33,7 @@ catch (ArgumentException exception)
     return;
 }
 
-var host = Host.CreateDefaultBuilder()
+using var host = Host.CreateDefaultBuilder()
     .ConfigureServices((context, services) =>
     {
         // Determine log level based on command line arguments
@@ -43,9 +43,9 @@ var host = Host.CreateDefaultBuilder()
 
         // Serilog logging setup - code-first configuration
         var logDirectory = Path.Combine(AppContext.BaseDirectory, "Logs");
-        Directory.CreateDirectory(logDirectory);
+        if (!backupConfiguration.EnumerateOnly) Directory.CreateDirectory(logDirectory);
 
-        Log.Logger = new LoggerConfiguration()
+        var loggerConfiguration = new LoggerConfiguration()
             .MinimumLevel.Is(logLevel)
             .MinimumLevel.Override("Microsoft", LogEventLevel.Warning)
             .MinimumLevel.Override("Microsoft.Hosting.Lifetime", LogEventLevel.Information)
@@ -55,14 +55,15 @@ var host = Host.CreateDefaultBuilder()
             .WriteTo.Console(
                 theme: AnsiConsoleTheme.Code,
                 outputTemplate: "[{Timestamp:HH:mm:ss} {SourceContext} {Level:u3}] {Message:lj}{NewLine}{Exception}",
-                restrictedToMinimumLevel: logLevel)
-            .WriteTo.File(
+                restrictedToMinimumLevel: logLevel);
+        if (!backupConfiguration.EnumerateOnly)
+            loggerConfiguration.WriteTo.File(
                 Path.Combine(logDirectory, "log-.txt"),
                 rollingInterval: RollingInterval.Day,
                 outputTemplate:
                 "[{Timestamp:yyyy-MM-dd HH:mm:ss.fff} {Level:u3}] [{SourceContext}] {Message:lj}{NewLine}{Exception}",
-                restrictedToMinimumLevel: LogEventLevel.Information)
-            .CreateLogger();
+                restrictedToMinimumLevel: LogEventLevel.Information);
+        Log.Logger = loggerConfiguration.CreateLogger();
 
         SelfLog.Enable(Console.Error);
 
@@ -79,7 +80,7 @@ var host = Host.CreateDefaultBuilder()
                     config.DebugLogging ? LogLevel.Debug :
                     LogLevel.Info,
                 LogToConsole = true,
-                LogToFile = true
+                LogToFile = !config.EnumerateOnly
             });
         });
 

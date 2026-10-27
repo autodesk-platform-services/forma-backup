@@ -5,6 +5,7 @@ namespace FormaBackup.ApiClient;
 public class ApiClientOptions
 {
     public bool DryRun = false; // Instead of downloading files will create 0 byte placeholders
+    public bool VerifyLocalHashes { get; set; } // Verify persisted SHA-256 before incremental reuse
     public int MaxDegreeOfParallelism = 8; // Used by DownloadFiles Parallel.ForEachAsync
 
     public string HubId { get; set; } =

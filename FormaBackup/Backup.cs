@@ -1,14 +1,12 @@
 ﻿using System.Net;
-using System.Net.Mail;
-using System.Reflection;
-using System.Text;
+using System.Text.Json;
 using System.Text.RegularExpressions;
-using System.Threading.Channels;
 using FormaBackup.ApiClient;
 using FormaBackup.ApiClient.Entities;
 using FormaBackup.Backup.Entities;
 using Library.Logger;
-using Newtonsoft.Json;
+using MailKit.Security;
+using MimeKit;
 using File = System.IO.File;
 
 namespace FormaBackup.Backup;
@@ -39,6 +37,7 @@ public class Backup : IBackup
             {
                 options.Logger = Logger;
                 options.DryRun = config.DryRun;
+                options.VerifyLocalHashes = config.VerifyLocalHashes;
                 options.HubId = config.HubId;
                 options.RetryAttempts = config.RetryAttempts;
                 options.InitialRetryInSeconds = config.InitialRetryInSeconds;
@@ -57,13 +56,15 @@ public class Backup : IBackup
         Logger.Info("=> Starting Forma Backup");
         _backupStartTime = DateTime.Now;
         var configuredBackupRoot = Config.BackupDirectory;
-        if (Config.DryRun)
+        if (Config.DryRun && !Config.EnumerateOnly)
             ValidateDryRunDestination(configuredBackupRoot);
-        using var runLock = AcquireRunLock(configuredBackupRoot);
-        _pathComparer = PathSafety.GetFileSystemPathComparer(configuredBackupRoot);
-        if (!Config.DryRun && Config.BackupsToRotate == 1)
+        using var runLock = Config.EnumerateOnly ? null : AcquireRunLock(configuredBackupRoot);
+        _pathComparer = Config.EnumerateOnly
+            ? OperatingSystem.IsWindows() ? StringComparer.OrdinalIgnoreCase : StringComparer.Ordinal
+            : PathSafety.GetFileSystemPathComparer(configuredBackupRoot);
+        if (!Config.EnumerateOnly && !Config.DryRun && Config.BackupsToRotate == 1)
             _previousBackupManifest = LoadSyncManifestOrRequireEmptyDestination(configuredBackupRoot);
-        else if (!Config.DryRun)
+        else if (!Config.EnumerateOnly && !Config.DryRun)
             _previousBackupManifest = LoadPreviousBackupManifest(configuredBackupRoot);
 
         var allProjects = await ApiClient.GetProjects();
@@ -73,7 +74,7 @@ public class Backup : IBackup
                 "Autodesk returned no accessible projects for a broad project backup; no backup or rotation was performed.");
         ValidateRequestedProjects(allProjects, Config.ProjectsToBackup);
         var filteredProjects = FilterProjects(allProjects);
-        _projects = filteredProjects.Select(CastProjectToProjectBackup).ToList();
+        _projects = filteredProjects.Select(project => new ProjectBackup(ApiClient, project)).ToList();
         AssignProjectDirectoryNames(
             _projects,
             allProjects,
@@ -91,12 +92,19 @@ public class Backup : IBackup
             return;
         }
 
+        if (Config.EnumerateOnly)
+        {
+            await EnumerateOnlyProjects();
+            return;
+        }
+
         // Create the timestamped backup directory first (unless in sync mode)
         if (Config.BackupsToRotate != 1)
         {
             var versionedBackupDirectory = Path.Combine(
                 configuredBackupRoot,
                 $"{(Config.DryRun ? "dry-run-" : string.Empty)}{DateTime.Now:yyyy-MM-dd_HH-mm-ss}");
+            PathSafety.ValidateWindowsPathLength(versionedBackupDirectory);
             if (Directory.Exists(versionedBackupDirectory))
                 throw new InvalidOperationException(
                     $"Versioned backup destination already exists: {versionedBackupDirectory}");
@@ -116,65 +124,35 @@ public class Backup : IBackup
 
         LogProjectsSelectedForBackup(_projects);
 
-        // Create a channel for the producer-consumer pipeline
-        var enumerationChannel = Channel.CreateUnbounded<ProjectBackup>(new UnboundedChannelOptions
+        async Task EnumerateProject(ProjectBackup project, CancellationToken cancellationToken)
         {
-            SingleWriter = false, // Multiple enumeration tasks will write
-            SingleReader = true   // Single download task will read
-        });
-
-        // Producer task: Enumerate projects with controlled concurrency
-        var enumerationTask = Task.Run(async () =>
-        {
-            var semaphore = new SemaphoreSlim(3, 3); // Allow up to 3 concurrent enumerations
-            var enumerationTasks = new List<Task>();
-            
-            foreach (var project in _projects)
+            cancellationToken.ThrowIfCancellationRequested();
+            try
             {
-                var projectTask = Task.Run(async () =>
-                {
-                    await semaphore.WaitAsync();
-                    try
-                    {
-                        Logger.Info($"=> Enumerating project {project.Name} ({project.ProjectId})");
-                        Logger.Info("Querying for list of folders and files, this may take a while depending on project size.");
-                        project.BackupStartedAt = DateTime.Now;
-                        await project.GetContentsRecursively();
-                        project.SyncPathPlan = SyncPathPlan.Create(project, _pathComparer);
-                        project.EnumerationSucceeded = true;
-                        Logger.Info($"=> Enumeration complete for {project.Name}, queuing for download");
-                        await enumerationChannel.Writer.WriteAsync(project);
-                    }
-                    catch (Exception ex)
-                    {
-                        Logger.Error(ex, $"Failed to enumerate project {project.Name} ({project.ProjectId})");
-                        // Still mark as started/finished for summary reporting
-                        if (project.BackupStartedAt == null)
-                            project.BackupStartedAt = DateTime.Now;
-                        project.BackupFinishedAt = DateTime.Now;
-                        project.FailureMessage = "Project enumeration failed.";
-                        // Queue it anyway so it appears in the summary as failed
-                        await enumerationChannel.Writer.WriteAsync(project);
-                    }
-                    finally
-                    {
-                        semaphore.Release();
-                    }
-                });
-                enumerationTasks.Add(projectTask);
+                Logger.Info($"=> Enumerating project {project.Name} ({project.ProjectId})");
+                Logger.Info("Querying for list of folders and files, this may take a while depending on project size.");
+                project.BackupStartedAt = DateTime.Now;
+                await project.GetContentsRecursively();
+                cancellationToken.ThrowIfCancellationRequested();
+                project.SyncPathPlan = SyncPathPlan.Create(project, _pathComparer);
+                foreach (var path in project.SyncPathPlan.FilePaths.Concat(project.SyncPathPlan.FolderPaths))
+                    PathSafety.GetContainedPath(Config.BackupDirectory, path);
+                project.EnumerationSucceeded = true;
+                Logger.Info($"=> Enumeration complete for {project.Name}, queuing for download");
             }
-            
-            await Task.WhenAll(enumerationTasks);
-            enumerationChannel.Writer.Complete();
-        });
-
-        // Consumer task: Download projects sequentially with wait time tracking
-        var downloadTask = Task.Run(async () =>
-        {
-            var lastPipelineActivityTime = _backupStartTime ?? DateTime.Now;
-
-            await foreach (var project in enumerationChannel.Reader.ReadAllAsync())
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
+                project.BackupStartedAt ??= DateTime.Now;
+                project.BackupFinishedAt = DateTime.Now;
+                project.FailureMessage = "Project enumeration failed.";
+                Logger.Error(ex, $"Failed to enumerate project {project.Name} ({project.ProjectId})");
+            }
+        }
+
+        var lastPipelineActivityTime = _backupStartTime ?? DateTime.Now;
+        async Task DownloadProject(ProjectBackup project, CancellationToken cancellationToken)
+        {
+                cancellationToken.ThrowIfCancellationRequested();
                 // Track wait time (time between downloads)
                 var projectReceivedTime = DateTime.Now;
                 if (projectReceivedTime > lastPipelineActivityTime)
@@ -196,7 +174,7 @@ public class Backup : IBackup
                     Logger.Warn($"Skipping download for {project.Name} because enumeration failed.");
                     _projectsProcessed++;
                     LogBackupSummaryLine(project);
-                    continue;
+                    return;
                 }
 
                 Logger.Info($"=> Downloading project {project.Name} ({project.ProjectId})");
@@ -218,7 +196,7 @@ public class Backup : IBackup
                     var projectDirectory = PathSafety.GetContainedPath(
                         Config.BackupDirectory,
                         project.BackupDirectoryName);
-                    await project.DownloadContentsRecursively(projectDirectory);
+                    await project.DownloadContentsRecursively(projectDirectory, cancellationToken);
                     project.DownloadSucceeded = project.FilesRecursive.All(file =>
                         file.Downloaded && (Config.DryRun || file.FileSizeOnDisk == file.StorageSize));
                     if (!project.DownloadSucceeded)
@@ -265,11 +243,9 @@ public class Backup : IBackup
                     Logger.Info($"=> Finished processing project {project.Name} ({project.ProjectId})");
                     LogBackupSummaryLine(project);
                 }
-            }
-        });
+        }
 
-        // Wait for both tasks to complete
-        await Task.WhenAll(enumerationTask, downloadTask);
+        await BackupPipeline.RunAsync(_projects, EnumerateProject, DownloadProject);
         _backupEndTime = DateTime.Now;
         
         var currentManifest = GenerateBackupManifest(_projects);
@@ -324,7 +300,7 @@ public class Backup : IBackup
             RotateBackupDirectories();
 
         if (Config.SmtpHost is not null && Config.SmtpFromAddress is not null && Config.SmtpToAddress is not null)
-            EmailBackupSummary(_projects);
+            await EmailBackupSummary(_projects);
 
         Logger.Info("=> Closing Forma Backup");
 
@@ -332,18 +308,35 @@ public class Backup : IBackup
             throw new InvalidOperationException("One or more projects did not complete successfully.");
     }
 
-    private ProjectBackup CastProjectToProjectBackup(Project project)
+    private async Task EnumerateOnlyProjects()
     {
-        var projectBackup = new ProjectBackup(ApiClient);
-        foreach (var propBase in typeof(Project).GetProperties().Where(p => p.CanRead && p.CanWrite))
+        Logger.Info("=> Enumeration-only mode: no backup directories, locks, placeholders, manifests, or downloads will be created.");
+        await BackupPipeline.RunAsync(_projects, async (project, cancellationToken) =>
         {
-            var propDerived = typeof(ProjectBackup).GetProperty(propBase.Name);
-            propDerived?.SetValue(projectBackup, propBase.GetValue(project, null), null);
-        }
-
-        projectBackup.BackupDirectoryName = PathSafety.SanitizeSegment(projectBackup.Name);
-
-        return projectBackup;
+            cancellationToken.ThrowIfCancellationRequested();
+            project.BackupStartedAt = DateTime.Now;
+            try
+            {
+                await project.GetContentsRecursively();
+                project.SyncPathPlan = SyncPathPlan.Create(project, _pathComparer);
+                project.EnumerationSucceeded = true;
+            }
+            catch (Exception exception) when (exception is not OperationCanceledException)
+            {
+                project.FailureMessage = "Project enumeration failed.";
+                Logger.Error(exception, $"Failed to enumerate project {project.Name} ({project.ProjectId})");
+            }
+            finally { project.BackupFinishedAt = DateTime.Now; }
+        }, (project, _) =>
+        {
+            LogBackupSummaryLine(project);
+            return Task.CompletedTask;
+        });
+        _backupEndTime = DateTime.Now;
+        LogBackupSummary(_projects);
+        Logger.Info("=> Closing Forma Backup");
+        if (_projects.Any(project => !project.EnumerationSucceeded))
+            throw new InvalidOperationException("One or more projects could not be completely enumerated.");
     }
 
     internal static void AssignProjectDirectoryNames(
@@ -447,8 +440,8 @@ public class Backup : IBackup
 
     internal static FileStream AcquireRunLock(string backupRoot)
     {
-        Directory.CreateDirectory(backupRoot);
         var lockPath = PathSafety.GetContainedPath(backupRoot, ".forma-backup.lock");
+        Directory.CreateDirectory(backupRoot);
         try
         {
             return new FileStream(
@@ -479,7 +472,7 @@ public class Backup : IBackup
         foreach (var s in summary) Logger.Info(s);
     }
 
-    private void EmailBackupSummary(List<ProjectBackup> projects)
+    private async Task EmailBackupSummary(List<ProjectBackup> projects)
     {
         Logger.Trace("Top");
         if (Config.SmtpHost is null || Config.SmtpFromAddress is null || Config.SmtpToAddress is null)
@@ -509,37 +502,50 @@ public class Backup : IBackup
 
         try
         {
-            using var smtp = new SmtpClient();
-            smtp.Host = Config.SmtpHost;
-            smtp.Port = Config.SmtpPort;
-            smtp.EnableSsl = Config.SmtpEnableSsl;
-            if (Config.SmtpUsername != null && Config.SmtpPassword != null)
-                smtp.Credentials = new NetworkCredential(Config.SmtpUsername, Config.SmtpPassword);
-
-            var message = new MailMessage();
-            message.From = string.IsNullOrEmpty(Config.SmtpFromName)
-                ? new MailAddress(Config.SmtpFromAddress)
-                : new MailAddress(Config.SmtpFromAddress, Config.SmtpFromName);
-            message.To.Add(new MailAddress(Config.SmtpToAddress));
+            using var message = new MimeMessage();
+            message.From.Add(new MailboxAddress(Config.SmtpFromName ?? string.Empty, Config.SmtpFromAddress));
+            message.To.Add(MailboxAddress.Parse(Config.SmtpToAddress));
             message.Subject = GetBackupSummaryHeader(projects);
-            message.SubjectEncoding = Encoding.UTF8;
-            message.Body = string.Join("", htmlSummary.ToArray());
-            message.BodyEncoding = Encoding.UTF8;
-            message.IsBodyHtml = true;
-            smtp.Send(message);
+            message.Body = new TextPart("html") { Text = string.Join("", htmlSummary) };
+            using var smtp = new MailKit.Net.Smtp.SmtpClient { Timeout = 30000 };
+            await smtp.ConnectAsync(Config.SmtpHost, Config.SmtpPort, GetSmtpSocketOptions(Config.SmtpSecurity));
+            if (Config.SmtpUsername is not null && Config.SmtpPassword is not null)
+            {
+                if (!smtp.IsSecure)
+                    throw new InvalidOperationException("SMTP authentication requires an encrypted connection.");
+                await smtp.AuthenticateAsync(Config.SmtpUsername, Config.SmtpPassword);
+            }
+            await smtp.SendAsync(message);
+            await smtp.DisconnectAsync(true);
         }
         catch (Exception ex)
         {
-            Logger.Error(ex, "Error emailing backup summary.");
+            // SMTP server replies can echo recipient addresses or credentials.
+            Logger.Error($"Error emailing backup summary ({ex.GetType().Name}). Check SMTP host, TLS, and sender permissions.");
         }
     }
 
-    private IEnumerable<string> GetBackupSummary(List<ProjectBackup> projects)
+    internal static SecureSocketOptions GetSmtpSocketOptions(string security) => security switch
     {
-        if (projects.Count == 0) throw new ArgumentNullException(nameof(projects));
+        "starttls" => SecureSocketOptions.StartTls,
+        "ssl" => SecureSocketOptions.SslOnConnect,
+        "none" => SecureSocketOptions.None,
+        _ => throw new ArgumentException("SMTP security must be starttls, ssl, or none.", nameof(security))
+    };
 
-        if (projects.Any(project => project.BackupStartedAt is null || project.BackupFinishedAt is null))
-            throw new NullReferenceException("Cannot get backup summary with null BackupStartedAt or BackupFinishedAt");
+    private static string BackupDuration(IEnumerable<ProjectBackup> projects)
+    {
+        var completed = projects.Where(project => project.BackupStartedAt.HasValue && project.BackupFinishedAt.HasValue).ToList();
+        if (completed.Count == 0) return "00:00:00";
+        var duration = completed.Max(project => project.BackupFinishedAt!.Value) -
+                       completed.Min(project => project.BackupStartedAt!.Value);
+        return (duration < TimeSpan.Zero ? TimeSpan.Zero : duration).ToString(@"hh\:mm\:ss");
+    }
+
+    internal IEnumerable<string> GetBackupSummary(List<ProjectBackup>? projects)
+    {
+        ArgumentNullException.ThrowIfNull(projects);
+        if (projects.Count == 0) return new[] { "  => Forma Backup: 0 projects (no projects selected)." };
 
         var summary = new List<string> { $"  => {GetBackupSummaryHeader(projects)}" };
         summary.AddRange(projects.Select(GetBackupSummaryLine));
@@ -549,14 +555,12 @@ public class Backup : IBackup
             projects.SelectMany(p => p.FilesRecursive).Select(f => f.FileSizeOnDiskInMb).Sum();
         var totalFileCount = projects.SelectMany(p => p.FilesRecursive).Count();
         var totalFolderCount = projects.SelectMany(p => p.SubfoldersRecursive).Count();
-        // Calculate actual total backup time using min start and max end times
-        var earliestStart = projects.Where(p => p.BackupStartedAt.HasValue)
-            .Min(p => p.BackupStartedAt!.Value);
-        var latestEnd = projects.Where(p => p.BackupFinishedAt.HasValue)
-            .Max(p => p.BackupFinishedAt!.Value);
-        var ts = latestEnd - earliestStart;
-        var backupDuration = ts.ToString(@"hh\:mm\:ss");
-        if (Config.DryRun)
+        var backupDuration = BackupDuration(projects);
+        if (Config.EnumerateOnly)
+        {
+            summary.Add($"  => Enumeration only: {totalFileCount} files ({totalApiReportedStorageSizeInMb} MB reported) across {totalFolderCount} folders in {backupDuration}; no destination writes or downloads.");
+        }
+        else if (Config.DryRun)
         {
             summary.Add(
                 @$"  => Dry run: Enumerated {totalFileCount} files ({totalApiReportedStorageSizeInMb} MB reported) across {totalFolderCount} folders in {backupDuration}; placeholders created in {Config.BackupDirectory}");
@@ -570,30 +574,22 @@ public class Backup : IBackup
         return summary;
     }
 
-    private string GetBackupSummaryHeader(List<ProjectBackup> projects)
+    internal string GetBackupSummaryHeader(List<ProjectBackup>? projects)
     {
-        if (projects.Count == 0) throw new ArgumentNullException(nameof(projects));
-
-        if (projects.Any(project => project.BackupStartedAt is null || project.BackupFinishedAt is null))
-            throw new NullReferenceException("Cannot get backup summary with null BackupStartedAt or BackupFinishedAt");
+        ArgumentNullException.ThrowIfNull(projects);
+        if (projects.Count == 0) return "Forma Backup: 0 projects (no projects selected).";
 
         var totalFileSizeOnDiskInMb =
             projects.SelectMany(p => p.FilesRecursive).Select(f => f.FileSizeOnDiskInMb).Sum();
         var totalApiReportedStorageSizeInMb =
             projects.SelectMany(p => p.FilesRecursive).Select(f => f.ApiReportedStorageSizeInMb).Sum();
-        // Calculate actual total backup time using min start and max end times
-        var earliestStart = projects.Where(p => p.BackupStartedAt.HasValue)
-            .Min(p => p.BackupStartedAt!.Value);
-        var latestEnd = projects.Where(p => p.BackupFinishedAt.HasValue)
-            .Max(p => p.BackupFinishedAt!.Value);
-        var ts = latestEnd - earliestStart;
-        var backupDuration = ts.ToString(@"hh\:mm\:ss");
+        var backupDuration = BackupDuration(projects);
         var backupSummaryLines = projects.Select(GetBackupSummaryLine).ToList();
         var successCount = backupSummaryLines.Count(s => s.Contains("[SUCCESS]"));
         var partialFailCount = backupSummaryLines.Count(s => s.Contains("[PARTIAL FAIL]"));
         var errorCount = backupSummaryLines.Count(s => s.Contains("[ERROR]"));
-        var headerPrefix = Config.DryRun ? "Forma Backup (Dry Run)" : "Forma Backup";
-        var sizeSummary = Config.DryRun
+        var headerPrefix = Config.EnumerateOnly ? "Forma Backup (Enumeration Only)" : Config.DryRun ? "Forma Backup (Dry Run)" : "Forma Backup";
+        var sizeSummary = Config.EnumerateOnly ? $"{totalApiReportedStorageSizeInMb} MB reported" : Config.DryRun
             ? $"{totalFileSizeOnDiskInMb}/{totalApiReportedStorageSizeInMb} MB placeholders"
             : $"{totalFileSizeOnDiskInMb} MB";
 
@@ -601,10 +597,11 @@ public class Backup : IBackup
             @$"{headerPrefix}: {projects.Count} projects ({successCount} success, {partialFailCount} partial fail, {errorCount} error) - {sizeSummary} in {backupDuration} ";
     }
 
-    private string GetBackupSummaryLine(ProjectBackup project)
+    internal string GetBackupSummaryLine(ProjectBackup project)
     {
+        ArgumentNullException.ThrowIfNull(project);
         if (project.BackupStartedAt is null || project.BackupFinishedAt is null)
-            throw new NullReferenceException("Cannot get backup summary with null BackupStartedAt or BackupFinishedAt");
+            return $"  + [ERROR] {project.Name} ({project.ProjectId}) - processing did not finish; timestamps are unavailable.";
 
         var totalApiReportedStorageSizeInMb =
             project.FilesRecursive.Select(f => f.ApiReportedStorageSizeInMb).Sum();
@@ -626,6 +623,9 @@ public class Backup : IBackup
 
         if (!project.EnumerationSucceeded)
             return $"  + [ERROR] {project.Name} ({project.ProjectId}) - project enumeration failed in {backupDuration}";
+
+        if (Config.EnumerateOnly)
+            return $"  + [SUCCESS] {project.Name} ({project.ProjectId}) - enumeration only - {totalFiles} files across {totalFolders} folders ({totalApiReportedStorageSizeInMb} MB reported); no destination writes.";
 
         var summary = string.Empty;
         if (isDryRun && project.DownloadSucceeded && allFilesProcessed && allFoldersCreated)
@@ -721,7 +721,7 @@ public class Backup : IBackup
         Logger.Debug("Rotating backup directories.");
 
         // Get the executable's directory to ensure we never try to delete it
-        var executablePath = Assembly.GetExecutingAssembly().Location;
+        var executablePath = System.Reflection.Assembly.GetExecutingAssembly().Location;
         var executableDirectory = Path.GetDirectoryName(executablePath) ?? "";
 
         // Get the parent directory and current backup directory
@@ -775,6 +775,7 @@ public class Backup : IBackup
 
     private static List<DirectoryInfo> GetDirectories(string path)
     {
+        PathSafety.ValidateWindowsPathLength(Path.GetFullPath(path));
         if (!Directory.Exists(path)) Directory.CreateDirectory(path);
 
         // Only return directories that match the backup timestamp pattern (yyyy-MM-dd_HH-mm)
@@ -844,10 +845,11 @@ public class Backup : IBackup
         if (Directory.Exists(failedPath))
             failedPath = PathSafety.GetContainedPath(parentDirectory, $"{failedName}-{Guid.NewGuid():N}");
 
+        var incompleteMarker = PathSafety.GetContainedPath(failedPath, ".forma-backup-incomplete");
+
         Directory.Move(currentDirectory.FullName, failedPath);
         Config.BackupDirectory = failedPath;
         Logger.Warn($"=> Marked incomplete versioned backup as {failedPath}");
-        var incompleteMarker = PathSafety.GetContainedPath(failedPath, ".forma-backup-incomplete");
         try
         {
             File.WriteAllText(incompleteMarker, "Forma Backup incomplete versioned backup");
@@ -1441,6 +1443,7 @@ public class Backup : IBackup
                     VersionNumber = file.VersionNumber,
                     LastModifiedTime = file.LastModifiedTime,
                     StorageSize = file.StorageSize,
+                    ContentSha256 = file.ContentSha256,
                     Name = file.Name,
                     ProjectId = project.ProjectId
                 };

@@ -62,13 +62,12 @@ if (-not [string]::IsNullOrWhiteSpace($ExecutablePath)) {
     $ExecutablePath = (Resolve-Path -LiteralPath $ExecutablePath).Path
 }
 
-if (-not (Test-Path -LiteralPath $BackupDirectory)) {
-    New-Item -ItemType Directory -Path $BackupDirectory -Force | Out-Null
+$resolvedBackupDirectory = [IO.Path]::GetFullPath($BackupDirectory)
+$workingDirectory = if (-not [string]::IsNullOrWhiteSpace($ExecutablePath)) {
+    Split-Path -Parent $ExecutablePath
+} else {
+    Split-Path -Parent (Split-Path -Parent $resolvedRunnerPath)
 }
-if (-not (Test-Path -LiteralPath $BackupDirectory -PathType Container)) {
-    throw "Backup path '$BackupDirectory' is not a directory."
-}
-$resolvedBackupDirectory = (Resolve-Path -LiteralPath $BackupDirectory).Path
 
 function Test-PersistentEnvironmentVariable {
     param([string]$Name)
@@ -81,33 +80,21 @@ function Test-PersistentEnvironmentVariable {
     )
 }
 
-$credentialNames = @(
-    'FORMA_BACKUP_CLIENT_ID',
-    'FORMA_BACKUP_CLIENT_SECRET'
-)
-$missingPersistentNames = @(
-    foreach ($name in $credentialNames) {
-        if (-not (Test-PersistentEnvironmentVariable $name)) {
-            $name
-        }
+if (-not (Test-Path -LiteralPath (Join-Path $workingDirectory '.env.local') -PathType Leaf)) {
+    $hasClientId = (Test-PersistentEnvironmentVariable 'FORMA_BACKUP_CLIENT_ID') -or
+        (Test-PersistentEnvironmentVariable 'APS_CLIENT_ID')
+    $hasClientSecret = (Test-PersistentEnvironmentVariable 'FORMA_BACKUP_CLIENT_SECRET') -or
+        (Test-PersistentEnvironmentVariable 'APS_CLIENT_SECRET')
+    $hasAccountId = (Test-PersistentEnvironmentVariable 'FORMA_BACKUP_ACCOUNT_ID') -or
+        (Test-PersistentEnvironmentVariable 'FORMA_BACKUP_HUB_ID') -or
+        (Test-PersistentEnvironmentVariable 'FORMA_HUB_ID')
+    if (-not $hasClientId -or -not $hasClientSecret -or -not $hasAccountId) {
+        throw (
+            'Scheduled runs need APS_CLIENT_ID, APS_CLIENT_SECRET, and FORMA_HUB_ID ' +
+            '(or FORMA_BACKUP_* overrides) in the task user persistent environment, ' +
+            'or a protected .env.local in the task working directory. Do not put secrets in task arguments.'
+        )
     }
-)
-
-if ($missingPersistentNames.Count -gt 0) {
-    throw (
-        "Scheduled runs require these variables in the task user's persistent User or Machine environment: {0}. " +
-        "Set them through Windows environment-variable settings before registering the task. " +
-        "Do not put secrets in the task arguments."
-    ) -f ($missingPersistentNames -join ', ')
-}
-
-$hasPersistentAccountId = Test-PersistentEnvironmentVariable 'FORMA_BACKUP_ACCOUNT_ID'
-$hasPersistentHubId = Test-PersistentEnvironmentVariable 'FORMA_BACKUP_HUB_ID'
-if (-not $hasPersistentAccountId -and -not $hasPersistentHubId) {
-    throw (
-        'Scheduled runs require either FORMA_BACKUP_ACCOUNT_ID or FORMA_BACKUP_HUB_ID ' +
-        'in the task user''s persistent User or Machine environment.'
-    )
 }
 
 $existingTask = Get-ScheduledTask -TaskName $TaskName -ErrorAction SilentlyContinue
@@ -133,11 +120,6 @@ $encodedCommand = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($c
 $powerShellCommandName = if ($PSVersionTable.PSEdition -eq 'Core') { 'pwsh.exe' } else { 'powershell.exe' }
 $powerShellCommand = Get-Command $powerShellCommandName -CommandType Application -ErrorAction Stop
 $powerShellPath = $powerShellCommand.Source
-$workingDirectory = if (-not [string]::IsNullOrWhiteSpace($ExecutablePath)) {
-    Split-Path -Parent $ExecutablePath
-} else {
-    Split-Path -Parent (Split-Path -Parent $resolvedRunnerPath)
-}
 $actionParameters = @{
     Execute          = $powerShellPath
     Argument         = "-NoLogo -NoProfile -NonInteractive -EncodedCommand $encodedCommand"
@@ -155,7 +137,7 @@ $settings = New-ScheduledTaskSettingsSet @settingsParameters
 $userId = [Security.Principal.WindowsIdentity]::GetCurrent().Name
 $logonType = if ($RunOnlyWhenLoggedOn) { 'Interactive' } else { 'S4U' }
 $principal = New-ScheduledTaskPrincipal -UserId $userId -LogonType $logonType -RunLevel Limited
-$description = 'Runs Forma Backup daily using APS credentials from the task user environment.'
+$description = 'Runs Forma Backup daily using protected .env.local or task user environment settings.'
 
 if ($PSCmdlet.ShouldProcess($TaskName, 'Register daily Forma Backup scheduled task')) {
     $registrationParameters = @{

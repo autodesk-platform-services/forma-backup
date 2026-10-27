@@ -75,7 +75,7 @@ while (($# > 0)); do
 done
 
 [[ -f "$project_path" ]] || fail "Forma Backup project not found at '$project_path'."
-command -v dotnet >/dev/null 2>&1 || fail '.NET SDK 9 or later is required; the runtime alone is not sufficient.'
+command -v dotnet >/dev/null 2>&1 || fail '.NET SDK 10 is required; the runtime alone is not sufficient.'
 
 if [[ "$self_contained" == 'true' && -z "$runtime" ]]; then
     fail '--self-contained requires --runtime, for example win-x64, linux-x64, or osx-arm64.'

@@ -34,6 +34,7 @@ public class File
     public string ProjectId { get; set; }
     public int DownloadAttempts { get; set; } = 0;
     public FileInfo? FileInfo { get; set; }
+    public string? ContentSha256 { get; set; }
     public bool Downloaded => FileInfo != null;
     public long FileSizeOnDisk { get; set; } = 0; // Bytes
     public decimal FileSizeOnDiskInMb => (decimal)Math.Round(FileSizeOnDisk / 1024f / 1024f, 2);

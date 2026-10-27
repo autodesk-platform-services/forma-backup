@@ -2,7 +2,7 @@
 
     <PropertyGroup>
         <OutputType>Exe</OutputType>
-        <TargetFramework>net9.0</TargetFramework>
+        <TargetFramework>net10.0</TargetFramework>
         <ImplicitUsings>enable</ImplicitUsings>
         <Nullable>enable</Nullable>
         <TargetName>FormaBackup</TargetName>
@@ -11,23 +11,24 @@
         <Product>Forma Backup</Product>
         <Copyright>Copyright © 2026 Forma Backup</Copyright>
         <Description>Backs up Autodesk Forma, Autodesk Construction Cloud, BIM 360, and Autodesk Docs projects through Autodesk Platform Services.</Description>
-        <Version>1.2.1-forma.1</Version>
-        <AssemblyVersion>1.2.1.0</AssemblyVersion>
-        <FileVersion>1.2.1.1</FileVersion>
-        <PackageReleaseNotes>Forma Backup rebrand with environment-based credentials and secret-safe logging.</PackageReleaseNotes>
+        <Version>1.2.2-forma.1</Version>
+        <AssemblyVersion>1.2.2.0</AssemblyVersion>
+        <FileVersion>1.2.2.1</FileVersion>
+        <PackageReleaseNotes>.NET 10, local settings, secure SMTP, and issue #2 backup hardening.</PackageReleaseNotes>
         <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
     </PropertyGroup>
 
     <ItemGroup>
         <PackageReference Include="CommandLineParser" Version="2.9.1"/>
-        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="9.0.0"/>
-        <PackageReference Include="Microsoft.Extensions.Hosting" Version="9.0.0"/>
-        <PackageReference Include="Microsoft.Extensions.Logging" Version="9.0.0"/>
-        <PackageReference Include="Serilog" Version="4.2.0"/>
+        <PackageReference Include="Microsoft.Extensions.DependencyInjection" Version="10.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Hosting" Version="10.0.0"/>
+        <PackageReference Include="Microsoft.Extensions.Logging" Version="10.0.0"/>
+        <PackageReference Include="MailKit" Version="4.18.2"/>
+        <PackageReference Include="Serilog" Version="4.3.0"/>
         <PackageReference Include="Serilog.Sinks.Console" Version="6.0.0"/>
         <PackageReference Include="Serilog.Sinks.File" Version="6.0.0"/>
         <PackageReference Include="Serilog.Exceptions" Version="8.4.0"/>
-        <PackageReference Include="Serilog.Extensions.Hosting" Version="9.0.0"/>
+        <PackageReference Include="Serilog.Extensions.Hosting" Version="10.0.0"/>
     </ItemGroup>
 
     <ItemGroup>
@@ -36,6 +37,7 @@
 
     <ItemGroup>
         <None Include="..\README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\.env.example" Link=".env.example" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\scripts\run-forma-backup.ps1" Link="scripts\run-forma-backup.ps1" CopyToPublishDirectory="PreserveNewest" />
