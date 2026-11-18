@@ -16,6 +16,6 @@ Choose the guide for your task. Console, browser, and Docker-worker setup differ
 | [Development and publishing](development.md) | Build, tests, CI and publish commands |
 | [Scope and limitations](limitations.md) | What is protected, retention considerations and platform restrictions |
 | [Troubleshooting](troubleshooting.md) | Diagnostics, common errors, safe support reports and external resources |
-| [Short demo](demo.md) | Video status and a suggested 90-second walkthrough |
+| [Product tour](demo.md) | Interactive Forma Backup tour, with setup and scope links |
 
 Release history is in [CHANGELOG.md](../CHANGELOG.md). License and attribution are in [LICENSE](../LICENSE) and [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md).

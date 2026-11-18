@@ -17,9 +17,9 @@ Historical file versions, Issues, RFIs, and account settings are outside the [ba
 
 ## Short Demo
 
-![Forma Backup preview](thumbnail.png)
+[![Forma Backup product tour](thumbnail.png)](https://product-tours.autodesk.com/psl/9s2i0jai)
 
-A hosted 1–2 minute walkthrough is not yet linked. See the [demo guide](doc/demo.md) for its status and recording outline.
+Explore [Forma Backup (Product Tour)](https://product-tours.autodesk.com/psl/9s2i0jai). This is an interactive tour, not a video.
 
 ## Quick Getting Started
 
