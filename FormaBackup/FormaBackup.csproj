@@ -40,6 +40,10 @@
         <None Include="..\.env.example" Link=".env.example" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\CHANGELOG.md" Link="CHANGELOG.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\LICENSE" Link="LICENSE" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\THIRD_PARTY_NOTICES.md" Link="THIRD_PARTY_NOTICES.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\CONTRIBUTING.md" Link="CONTRIBUTING.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\thumbnail.png" Link="thumbnail.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+        <None Include="..\doc\**\*.md" Link="doc\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\scripts\run-forma-backup.ps1" Link="scripts\run-forma-backup.ps1" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\scripts\run-forma-backup.sh" Link="scripts\run-forma-backup.sh" CopyToPublishDirectory="PreserveNewest" />
         <None Include="..\scripts\register-forma-backup-task.ps1" Link="scripts\register-forma-backup-task.ps1" CopyToPublishDirectory="PreserveNewest" />
