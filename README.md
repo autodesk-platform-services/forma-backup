@@ -1,56 +1,48 @@
-# Forma Backup
+# Forma Backup — Synthetic Demo
 
-![Platforms](https://img.shields.io/badge/platform-Windows%20%7C%20macOS%20%7C%20Linux-0078D4)
-[![.NET 10 LTS](https://img.shields.io/badge/.NET-10%20LTS-512BD4)](https://dotnet.microsoft.com/download/dotnet/10.0)
-![C#](https://img.shields.io/badge/language-C%23-239120)
-![Level](https://img.shields.io/badge/level-intermediate-blue)
-[![CI](https://github.com/autodesk-platform-services/forma-backup/actions/workflows/ci.yml/badge.svg)](https://github.com/autodesk-platform-services/forma-backup/actions/workflows/ci.yml)
+![Demo](https://img.shields.io/badge/demo-anonymous%20%7C%20synthetic-d5f96b)
+![Runtime](https://img.shields.io/badge/runtime-browser%20JavaScript-303737)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 
 ## Objective
 
-Back up current project files and folder hierarchies from Autodesk Forma, Autodesk Construction Cloud, and BIM 360
-through Autodesk Platform Services (APS), without configuring a separate job for every project.
-Use the .NET CLI for one-off or scheduled backups, or the optional [web app](doc/web-app.md) and [Docker worker](doc/docker-worker.md).
+Try the Forma Backup workflow with synthetic projects and files. No Autodesk account, APS credentials, or environment variables are needed.
+The simulator runs entirely in the browser; it does not connect to Autodesk, create real backups, or measure production performance.
 
-Historical file versions, Issues, RFIs, and account settings are outside the [backup scope](doc/limitations.md).
+> This is the **`demo` branch** only. The live application, Autodesk sign-in, and operator authorization remain on
+> [`main`](https://github.com/autodesk-platform-services/forma-backup/tree/main). Deploy this branch as a separate demo project; do not replace the live project.
 
-## Short Demo
+## Product Tour
 
 [![Forma Backup product tour](thumbnail.png)](https://product-tours.autodesk.com/psl/9s2i0jai)
 
-Explore [Forma Backup (Product Tour)](https://product-tours.autodesk.com/psl/9s2i0jai). This is an interactive tour, not a video.
+Explore the [Forma Backup product tour](https://product-tours.autodesk.com/psl/9s2i0jai), or run this browser simulation locally.
 
 ## Quick Getting Started
 
-1. Prepare a [CLI build and authorized APS Server-to-Server app](doc/getting-started.md). Framework-dependent builds need the [.NET 10 runtime](https://dotnet.microsoft.com/download/dotnet/10.0); self-contained builds do not.
-2. Copy [.env.example](.env.example) to a private `.env.local` in your working directory and fill in:
+Use Node.js 22 or newer, from the repository root:
 
-   ```dotenv
-   APS_CLIENT_ID=your-server-application-client-id
-   APS_CLIENT_SECRET="your-server-application-client-secret"
-   FORMA_HUB_ID=b.00000000-0000-0000-0000-000000000000
-   ```
+```bash
+npm test
+npm run build
+npm run dev
+```
 
-   Use your construction hub ID, not the APS Developer Hub ID. Keep secrets out of Git and command-line arguments.
-3. In PowerShell, check access, then back up one project to a new, dedicated destination:
+Open `http://127.0.0.1:4173/`. Try an initial backup, run again unchanged, then select **Simulate changes** and compare the results.
+ZIP exports contain synthetic files and a `DemoManifest.json`; they are not compatible with production backup roots.
 
-   ```powershell
-   .\FormaBackup.exe --backupdirectory 'D:\FormaBackups\Check' --enumerate-only --projectstobackup 'Your Project'
-   .\FormaBackup.exe --backupdirectory 'D:\FormaBackups\Daily' --backupstorotate 5 --projectstobackup 'Your Project'
-   ```
+## Deploy the Demo
 
-   Omit `--projectstobackup` to include all accessible projects after validating your setup.
-   Default sync mode can remove obsolete tracked destination files; keep independent retention.
+Import `autodesk-platform-services/forma-backup` into a **separate Vercel project**. Set the production branch to **`demo`** and keep Root Directory at the repository root.
+The root configuration builds with `npm run build` and publishes only `demo/dist`. Leave environment variables empty; do not add APS secrets.
+Website/domain deployment is a separate step from publishing this Git branch. See the [demo deployment guide](demo/README.md#deploy-as-a-dedicated-vercel-project).
 
 ## Documentation
 
-The [documentation index](doc/README.md) links to setup, configuration, backup modes, CLI options, scheduling,
-development, troubleshooting, limitations, and the web/worker deployment guides.
-
-## Contribution Guidelines
-
-See [CONTRIBUTING.md](CONTRIBUTING.md) for development, testing, pull-request, and security-reporting guidance.
+- [Demo walkthrough, deployment, and privacy](demo/README.md)
+- [Source provenance and branch isolation](demo/PROVENANCE.md)
+- [Original simulator MIT license](demo/LICENSE)
+- [Live application documentation on `main`](https://github.com/autodesk-platform-services/forma-backup/tree/main/doc)
 
 ## License
 

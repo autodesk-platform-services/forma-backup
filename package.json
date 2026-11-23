@@ -1,0 +1,17 @@
+{
+  "name": "forma-backup-synthetic-demo",
+  "version": "1.1.0",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "description": "Anonymous synthetic Forma Backup browser demo; demo branch only.",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "dev": "node demo/scripts/serve.mjs",
+    "start": "node demo/scripts/serve.mjs",
+    "build": "node demo/scripts/build.mjs",
+    "test": "node --test --test-concurrency=1 demo/model.test.mjs demo/zip.test.mjs demo/build.test.mjs demo/deployment.test.mjs"
+  }
+}
